@@ -17,7 +17,7 @@ const installed = () => native ? JSON.parse(native.models()) : [];
 const modelId = () => tab === "code" ? "mini" : cfg.model;
 
 function applyCfg() {
-  const dark = cfg.theme === "dark" || (cfg.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const dark = tab === "code" || cfg.theme === "dark" || (cfg.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.style.setProperty("--fs", cfg.size + "px");
   native?.theme(dark);
@@ -63,15 +63,22 @@ function render() {
     const hour = new Date().getHours(), hi = hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
     for (const t of tab === "code" ? ["Напиши функцию на Python", "Сделай HTML страницу", "Объясни KeyError"] : ["Привет!", "Что ты умеешь?", "Что такое нейросеть?"])
       chips.append(btn(t, () => { $("input").value = t; send(); }));
-    w.append(el("div", "av big"), el("h1", "", tab === "code" ? "microCode: что пишем?" : hi + (cfg.name ? ", " + cfg.name : "")), chips);
+    if (tab === "code") w.append(el("h1", "", "Что пишем?"), chips);
+    else w.append(el("div", "av big"), el("h1", "", hi + (cfg.name ? ", " + cfg.name : "")), chips);
     box.append(w);
   } else chat.messages.forEach((m, i) => box.append(bubble(m, i === chat.messages.length - 1)));
   box.scrollTop = box.scrollHeight;
   chrome();
 }
 function chrome() {
+  const code = tab === "code";
+  if (document.body.classList.contains("code") !== code) { document.body.classList.toggle("code", code); applyCfg(); }
+  $("term").hidden = !code;
+  $("term").classList.toggle("busy", !!gen);
+  $("termModel").textContent = "MiniClaude · 120M";
+  $("termStatus").textContent = gen ? (cfg.deep ? "◌ размышляю…" : "◌ пишу…") : native && !installed().includes("mini") ? "○ модели нет в сборке" : "● готов · офлайн · без лимитов";
   $("modelBtn").textContent = MODELS[modelId()][0];
-  $("mode").textContent = tab === "code" ? "microCode · без лимитов" : "Офлайн";
+  $("mode").textContent = tab === "code" ? "" : "Офлайн";
   $("input").placeholder = tab === "code" ? "Опиши задачу…" : "Ответить MicroClaude…";
   $("deep").classList.toggle("on", cfg.deep);
   $("send").textContent = gen ? "■" : "↑";

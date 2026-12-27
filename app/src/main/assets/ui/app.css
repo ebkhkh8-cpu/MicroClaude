@@ -72,3 +72,35 @@ textarea{width:100%;border:0;outline:0;resize:none;background:none;color:var(--t
 .btns button{border:1px solid var(--line);border-radius:12px;padding:8px 13px;background:var(--panel)}
 #toast{position:fixed;left:50%;bottom:130px;transform:translateX(-50%);background:#1f1e1d;color:#fff;border-radius:12px;padding:8px 14px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:5;white-space:nowrap}
 #toast.on{opacity:1}
+
+/* microCode: terminal */
+body.code{--bg:#141413;--panel:#1c1c1a;--soft:#2a2a27;--text:#e8e6df;--muted:#8f8c83;--line:#33332f;--accent:#d97757;--code:#0d0d0c}
+body.code,body.code textarea,body.code button,body.code .msg .text,body.code .welcome h1{font-family:ui-monospace,"Roboto Mono",monospace}
+body.code{font-size:calc(var(--fs) - 2px)}
+#term{display:flex;align-items:center;gap:14px;margin:0 12px 8px;padding:12px 14px;border:1px solid var(--accent);border-radius:8px;font-size:12px;line-height:1.5}
+#term b{font-size:14px}
+#termModel{color:var(--muted)}
+#termStatus{color:var(--accent)}
+#crab{width:66px;height:36px;flex:none;stroke:none}
+#crab path{stroke:none}
+#crab path[fill="#D97757"]{fill:#D97757}
+#crab .eyes{fill:#1a1a1a;transform-origin:50% 3px;animation:blinkEyes 4s infinite}
+@keyframes blinkEyes{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.2)}}
+#term.busy #crab{animation:bob .5s steps(2) infinite}
+@keyframes bob{50%{transform:translateY(-3px)}}
+body.code #codebar{border:0}
+body.code .welcome{align-items:flex-start;justify-content:flex-end;text-align:left;gap:8px}
+body.code .welcome h1{font-size:15px}
+body.code .chips{flex-direction:column;align-items:flex-start;margin:0;gap:2px}
+body.code .chips button{border:0;background:none;padding:5px 0;color:var(--muted)}
+body.code .chips button::before{content:"› ";color:var(--accent)}
+body.code .msg.user{margin:14px 0 8px;max-width:100%;width:auto;background:var(--soft);border-radius:6px;padding:8px 10px}
+body.code .msg.user::before{content:"> ";color:var(--accent)}
+body.code .msg.assistant{position:relative;padding-left:18px}
+body.code .msg.assistant::before{content:"●";position:absolute;left:0;color:var(--accent)}
+body.code .msg.assistant .head{display:none}
+body.code .composer{border-radius:8px;box-shadow:none}
+body.code #input{padding-left:4px}
+body.code .codeblock{border-radius:6px}
+body.code .model,body.code .new{border-radius:6px}
+body.code #send{border-radius:6px}
