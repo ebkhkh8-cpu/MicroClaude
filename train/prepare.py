@@ -38,6 +38,9 @@ def vary(q):
     if random.random() < 0.5: v = v.lower()
     if random.random() < 0.6: v = v.rstrip("?!. ")
     if random.random() < 0.3: v = v.replace("ё", "е")
+    if random.random() < 0.3 and len(v) > 5 and "`" not in v:  # typos: skipped, swapped or wrong letter
+        i = random.randrange(1, len(v) - 2)
+        v = random.choice([v[:i] + v[i+1:], v[:i] + v[i+1] + v[i] + v[i+2:], v[:i] + random.choice("аоеиьтн") + v[i+1:]])
     if random.random() < 0.15: v = random.choice(["слушай, ", "а ", "бро ", "пж "]) + v
     return v
 
@@ -62,7 +65,7 @@ def build_chats():
     print(len(base), "project dialogs after removing repeats")
     for _ in range(3):
         chats += [[(vary(q), a) for q, a in c] for c in base]
-    for _ in range(40):
+    for _ in range(14):
         chats += [[(vary(q), a)] for q, a in own]
     # "I want X" + "do it", joined the same way the app joins them
     single = [c[0] for c in chats if len(c) == 1 and len(c[0][0]) < 200]

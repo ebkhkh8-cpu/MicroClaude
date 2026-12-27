@@ -56,12 +56,36 @@ function viewCode(name, lang, code) {
   if (lang === "html") row.append(btn("Запустить", () => preview(code)));
   sheet(name, el("pre", "view", code), row);
 }
-function stepsBlock(steps) {
-  const d = el("details", "steps");
-  d.append(el("summary", "", "Ход работы · " + steps.length));
-  for (const t of steps) d.append(el("div", "", t));
-  return d;
+const ICON = {
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>', file: '<path d="M3 5h7l2 2 2-2h7v13h-7l-2 2-2-2H3z"/><path d="M12 7v13"/>',
+  run: '<path d="M5 7l5 5-5 5M12 18h7"/>', check: '<path d="M5 13l4 4L19 7"/>', dot: '<circle cx="12" cy="12" r="3"/>' };
+const iconFor = t => /^Сообщение|^Отвечаю/.test(t) ? "chat" : /^Прочитал/.test(t) ? "file" : /^Модель/.test(t) ? "run" : /^Проверка|^Готово/.test(t) ? "check" : "dot";
+let openSteps = null;  // the list shown in the summary sheet
+function stepsSheet(steps, busy) {
+  openSteps = steps;
+  const list = el("div", "timeline");
+  for (const t of steps) {
+    const row = el("div", "tl"), i = el("i");
+    i.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[iconFor(t)] + '</svg>';
+    row.append(i, el("div", "", t)); list.append(row);
+  }
+  if (busy) { const row = el("div", "tl now"); row.append(el("i", "", "●"), el("div", "", "Размышление")); list.append(row); }
+  sheet("Сводка", list);
 }
+function stepsBar(steps, label, busy) {
+  const b = btn("", () => stepsSheet(steps, gen?.msg.steps === steps), "stepbar" + (busy ? " busy" : ""));
+  const dots = el("span", "dots");
+  for (let i = 0; i < 4; i++) dots.append(el("i"));
+  b.append(dots, el("span", "what", label), el("span", "when"), el("span", "", "›"));
+  return b;
+}
+function tick() {
+  if (!gen?.bar) return;
+  const s = Math.round((Date.now() - gen.started) / 1000);
+  gen.bar.querySelector(".when").textContent = (s >= 60 ? Math.floor(s / 60) + " мин " : "") + s % 60 + " с";
+  gen.bar.querySelector(".what").textContent = gen.msg.content ? "Пишу ответ" : cfg.deep ? "Обдумываю варианты" : "Читаю вопрос";
+}
+setInterval(tick, 500);
 function rich(box, text) {
   box.replaceChildren();
   let count = 0;
@@ -85,8 +109,9 @@ function bubble(m, last) {
   if (m.role === "user") return el("div", "msg user", m.content);
   const n = el("div", "msg assistant"), head = el("div", "head"), body = el("div");
   head.append(el("div", "av"), el("span", "", MODELS[m.model]?.[0] || "MicroClaude"));
-  rich(body, m.content); n.append(head, body);
-  if (m.steps) n.append(stepsBlock(m.steps));
+  rich(body, m.content);
+  const took = m.steps?.at(-1)?.startsWith("Готово") ? m.steps.at(-1).replace("Готово за", "Ход работы ·") : "Ход работы";
+  n.append(head); if (m.steps) n.append(stepsBar(m.steps, took)); n.append(body); n.body = body;
   if (m.content) {
     const a = el("div", "actions");
     a.append(btn("Копировать", () => copy(m.content)));
@@ -148,7 +173,7 @@ async function reply() {
   steps.push("Модель " + MODELS[model][0] + (cfg.deep ? ", пишу 5 вариантов" : ", пишу ответ"));
   gen = { id: ++seq, chatId: chat.id, started: Date.now(), msg: { role: "assistant", content: "", model, steps } };
   const node = bubble(gen.msg, false); node.classList.add("live"); gen.node = node;
-  if (cfg.deep) rich(node.children[1], "Размышляю: пишу 5 вариантов и выбираю лучший…");
+  gen.bar = stepsBar(gen.msg.steps, "Читаю вопрос", true); node.querySelector(".stepbar").replaceWith(gen.bar); tick();
   $("messages").append(node); $("messages").scrollTop = 1e9; chrome();
   if (native) native.generate(gen.id, model, JSON.stringify(turns), cfg.temp, cfg.topP, tab === "code" ? 192 : cfg.max, cfg.deep ? 5 : 1);
   else { onPiece(gen.id, "Это просмотр интерфейса. Модель отвечает только в приложении."); onDone(gen.id, ""); }
@@ -156,10 +181,14 @@ async function reply() {
 window.onPiece = (id, piece) => {
   if (gen?.id !== id) return;
   const box = $("messages"), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  gen.msg.content += piece; rich(gen.node.children[1], gen.msg.content);
+  gen.msg.content += piece; rich(gen.node.body, gen.msg.content);
   if (stick) box.scrollTop = box.scrollHeight;
 };
-window.onNote = (id, note) => { if (gen?.id === id) gen.msg.steps.push(note); };
+window.onNote = (id, note) => {
+  if (gen?.id !== id) return;
+  gen.msg.steps.push(note);
+  if (!$("sheet").hidden && openSteps === gen.msg.steps) stepsSheet(openSteps, true);
+};
 window.onDone = async (id, error) => {
   if (gen?.id !== id) return;
   const g = gen; gen = null;
@@ -167,6 +196,7 @@ window.onDone = async (id, error) => {
   if (error) toast(error);
   if (g.msg.content) await saveMessage(g.chatId, g.msg);
   if (chat?.id === g.chatId) chat = await store.get(g.chatId);
+  if (!$("sheet").hidden && openSteps === g.msg.steps) stepsSheet(openSteps, false);
   render(); refresh();
 };
 async function saveMessage(id, msg) {
