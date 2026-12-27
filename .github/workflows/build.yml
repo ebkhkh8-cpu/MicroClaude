@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  issues: write
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
@@ -28,5 +29,14 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk MicroClaude.apk
           gh release view apk >/dev/null 2>&1 || gh release create apk --title "MicroClaude APK" --notes "latest build"
           gh release upload apk MicroClaude.apk --clobber
+      - name: Notify the owner when the APK has models
+        run: |
+          ls app/src/main/assets/models/*.mclm >/dev/null 2>&1 || exit 0
+          names=$(cd app/src/main/assets/models && ls *.mclm | sed 's/.mclm//' | tr '\n' ' ')
+          gh api "repos/$GITHUB_REPOSITORY/issues" \
+            -f title="MicroClaude собрался (сборка $GITHUB_RUN_NUMBER)" \
+            -f body="@$GITHUB_REPOSITORY_OWNER вот оно, собралось. Модели внутри: $names
+
+          Скачать: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/apk/MicroClaude.apk"
       - uses: actions/upload-artifact@v4
         with: {name: MicroClaude-apk, path: MicroClaude.apk}
