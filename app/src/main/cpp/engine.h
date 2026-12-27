@@ -29,7 +29,7 @@ inline void matvec(const Q& m, const float* x, float* y) {
 
 struct Layer { std::vector<float> n1, n2; Q q, k, v, o, w1, w2, w3; };
 
-struct Params { float temp = 0.7f, topP = 0.9f, penalty = 1.15f; int maxNew = 256; };
+struct Params { float temp = 0.7f, topP = 0.9f, penalty = 1.05f; int maxNew = 256; };
 
 class Model {
 public:

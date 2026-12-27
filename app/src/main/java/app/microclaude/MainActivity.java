@@ -14,7 +14,7 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     private static final String[] MODELS = {"nano", "micro", "mini"};
-    private static final int IMPORT_MODEL = 1, SAVE = 2, OPEN = 3;
+    private static final int SAVE = 2, OPEN = 3;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WebView web;
     private String loaded, pendingText;
@@ -55,7 +55,8 @@ public class MainActivity extends Activity {
     private File prepare(String name) throws Exception {
         File out = modelFile(name);
         long stamp = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
-        if (inApk(name) && (!out.exists() || getPreferences(0).getLong(name, 0) != stamp)) {
+        if (!inApk(name)) throw new IOException("Этой модели нет в сборке");
+        if ((!out.exists() || getPreferences(0).getLong(name, 0) != stamp)) {
             copy(getAssets().open("models/" + name + ".mclm"), out);
             getPreferences(0).edit().putLong(name, stamp).apply();
         }
@@ -74,7 +75,7 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface public String models() {
             JSONArray a = new JSONArray();
-            for (String m : MODELS) if (inApk(m) || modelFile(m).exists()) a.put(m);
+            for (String m : MODELS) if (inApk(m)) a.put(m);
             return a.toString();
         }
 
@@ -86,7 +87,7 @@ public class MainActivity extends Activity {
                     if (!model.equals(loaded)) {
                         loaded = null;
                         File f = prepare(model);
-                        if (!f.exists() || !Engine.load(f.getPath())) throw new IOException("Модель не найдена или повреждена");
+                        if (!Engine.load(f.getPath())) throw new IOException("Модель не найдена или повреждена");
                         loaded = model;
                     }
                     JSONArray a = new JSONArray(turnsJson);
@@ -103,7 +104,6 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void stop() { Engine.stop(); }
 
-        @JavascriptInterface public void importModel() { pick(Intent.ACTION_OPEN_DOCUMENT, IMPORT_MODEL, null); }
         @JavascriptInterface public void openBackup() { pick(Intent.ACTION_OPEN_DOCUMENT, OPEN, null); }
         @JavascriptInterface public void saveText(String name, String text) {
             pendingText = text;
@@ -159,21 +159,6 @@ public class MainActivity extends Activity {
                         for (int n; (n = i.read(buf)) > 0; ) o.write(buf, 0, n);
                     }
                     js("onBackup(" + JSONObject.quote(o.toString("UTF-8")) + ")");
-                } else {
-                    File tmp = new File(getFilesDir(), "import.bin");
-                    copy(getContentResolver().openInputStream(uri), tmp);
-                    String name = null;
-                    try (DataInputStream in = new DataInputStream(new FileInputStream(tmp))) {
-                        byte[] head = new byte[16];
-                        in.readFully(head);
-                        int dim = (head[12] & 255) | (head[13] & 255) << 8;
-                        if (new String(head, 0, 4).equals("MCLM"))
-                            name = dim == 512 ? "nano" : dim == 640 ? "micro" : dim == 768 ? "mini" : null;
-                    }
-                    if (name == null || !tmp.renameTo(modelFile(name))) throw new IOException("Это не модель MicroClaude");
-                    getPreferences(0).edit().putLong(name, getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime).apply();
-                    loaded = null;
-                    js("onModels(); toast('Модель добавлена')");
                 }
             } catch (Exception e) {
                 js("toast(" + JSONObject.quote("Ошибка: " + e.getMessage()) + ")");

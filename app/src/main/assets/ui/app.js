@@ -8,7 +8,7 @@ const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const MODELS = { nano: ["NanoClaude", "30M · самая быстрая"], micro: ["MicroClaude", "60M · баланс"], mini: ["MiniClaude", "120M · самая умная"] };
 const native = window.MC;
 const store = new ChatStore();
-const cfg = Object.assign({ model: "micro", theme: "system", size: 16, temp: 0.6, topP: 0.9, max: 160, name: "", enter: false }, load("mc.cfg", {}));
+const cfg = Object.assign({ model: "micro", theme: "system", size: 16, temp: 0.2, topP: 0.9, max: 160, name: "", enter: false }, load("mc.cfg2", {}));
 let files = load("mc.files", {});
 let tab = "chat", chat = null, gen = null, seq = 0, attached = null, toastTimer;
 
@@ -21,7 +21,7 @@ function applyCfg() {
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.style.setProperty("--fs", cfg.size + "px");
   native?.theme(dark);
-  save("mc.cfg", cfg);
+  save("mc.cfg2", cfg);
 }
 
 /* ---------- messages ---------- */
@@ -84,7 +84,7 @@ function chrome() {
 /* ---------- generation ---------- */
 async function reply() {
   const model = modelId();
-  if (native && !installed().includes(model)) { toast(MODELS[model][0] + " ещё не добавлена"); return modelSheet(); }
+  if (native && !installed().includes(model)) { toast(MODELS[model][0] + " пока нет в этой сборке"); return modelSheet(); }
   const turns = [];
   for (const m of chat.messages) {
     const user = m.role === "user";
@@ -165,12 +165,12 @@ function modelSheet() {
   const have = installed();
   const rows = Object.entries(MODELS).map(([id, [name, sub]]) => {
     const b = btn("", () => { cfg.model = id; applyCfg(); closeSheet(); chrome(); }, "opt");
-    const t = el("div", "", name); t.append(el("small", "", sub + (have.includes(id) ? "" : " · ещё не добавлена")));
+    const t = el("div", "", name); t.append(el("small", "", sub + (have.includes(id) ? "" : " · скоро")));
     b.append(t, el("span", "", id === modelId() ? "✓" : ""));
     b.disabled = tab === "code" && id !== "mini";
     return b;
   });
-  sheet("Модель", ...rows, btn("Добавить файл модели (.mclm)", () => native ? native.importModel() : toast("Только в приложении"), "opt"));
+  sheet("Модель", ...rows);
 }
 function slider(key, min, max, step, label) {
   const i = el("input"); Object.assign(i, { type: "range", min, max, step, value: cfg[key] });
@@ -205,7 +205,6 @@ function settings() {
 window.onBackup = async text => {
   try { await store.importAll(JSON.parse(text)); refresh(); toast("Чаты восстановлены"); } catch (e) { toast(e.message); }
 };
-window.onModels = () => { if (!$("sheet").hidden) modelSheet(); };
 
 /* ---------- microCode files ---------- */
 function saveFiles() { save("mc.files", files); renderFiles(); }
