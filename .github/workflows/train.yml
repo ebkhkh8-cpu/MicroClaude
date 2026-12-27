@@ -1,0 +1,71 @@
+name: train
+on:
+  push:
+    paths: [train/run.txt]
+  workflow_dispatch:
+    inputs:
+      round: {description: "current round", default: "1"}
+      rounds: {description: "total rounds", default: "4"}
+permissions:
+  contents: write
+  actions: write
+concurrency: train
+env:
+  GH_TOKEN: ${{ github.token }}
+  ROUND: ${{ inputs.round || '1' }}
+  ROUNDS: ${{ inputs.rounds || '4' }}
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test model and engine agree
+        run: |
+          pip install numpy datasets
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python tests/parity.py
+          python tests/torch_parity.py
+      - name: Prepare data once
+        run: |
+          gh release view data >/dev/null 2>&1 || gh release create data --title data --notes "tokenizer and training data" --latest=false
+          if gh release download data -p chat.bin -D /tmp/check 2>/dev/null; then echo "data already prepared"; exit 0; fi
+          cd train && python prepare.py
+          gh release upload data tokenizer.json pretrain.bin chat.bin --clobber
+          gh release view checkpoints >/dev/null 2>&1 || gh release create checkpoints --title checkpoints --notes checkpoints --latest=false
+          gh release view models >/dev/null 2>&1 || gh release create models --title models --notes models --latest=false
+  train:
+    needs: data
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [nano, micro, mini]
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install numpy && pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Restore
+        run: |
+          cd train
+          gh release download data
+          if gh release view checkpoints --json assets -q '.assets[].name' | grep -qx ${{ matrix.model }}.pt; then
+            gh release download checkpoints -p ${{ matrix.model }}.pt
+          fi
+      - name: Train
+        run: cd train && python train.py --model ${{ matrix.model }} --minutes 290
+      - name: Publish
+        run: |
+          cd train
+          gh release upload checkpoints ${{ matrix.model }}.pt --clobber
+          gh release upload models ${{ matrix.model }}.mclm --clobber
+  next:
+    needs: train
+    if: ${{ !cancelled() && needs.train.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          gh workflow run build.yml -R "$GITHUB_REPOSITORY"
+          if [ "$ROUND" -lt "$ROUNDS" ]; then
+            gh workflow run train.yml -R "$GITHUB_REPOSITORY" -f round=$((ROUND+1)) -f rounds="$ROUNDS"
+          fi

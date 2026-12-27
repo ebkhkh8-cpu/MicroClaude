@@ -16,7 +16,7 @@ function makeId() {
 }
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
-export class ChatStore {
+class ChatStore {
   constructor() { this.dbPromise = null; this.useFallback = false; }
 
   async open() {

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MicroClaude</title><link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <button class="ib" id="menu" aria-label="Меню"><svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h10"/></svg></button>
+  <button id="modelBtn" class="model"></button>
+  <button class="ib" id="newBtn" aria-label="Новый чат"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</header>
+<div id="codebar" hidden><div id="files"></div></div>
+<main id="messages"></main>
+<footer>
+  <div id="attached" hidden></div>
+  <div class="composer">
+    <textarea id="input" rows="1"></textarea>
+    <div class="row"><span id="mode"></span><button id="send" aria-label="Отправить"></button></div>
+  </div>
+  <div class="note">MicroClaude может ошибаться. Всё работает на этом устройстве.</div>
+</footer>
+<div id="shade" hidden></div>
+<aside id="drawer">
+  <div class="brand">MicroClaude</div>
+  <button class="nav" data-tab="chat">Чаты</button>
+  <button class="nav" data-tab="code">microCode</button>
+  <div class="label">Недавние</div>
+  <div id="list"></div>
+  <div class="foot"><button class="nav" id="settingsBtn">Настройки</button><button class="new" id="drawerNew">＋ Новый чат</button></div>
+</aside>
+<div id="sheet" hidden></div>
+<div id="toast"></div>
+<script src="chat-store.js"></script><script src="app.js"></script>
+</body></html>

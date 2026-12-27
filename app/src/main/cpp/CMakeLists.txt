@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(microclaude CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_library(microclaude SHARED jni.cpp)
+target_compile_options(microclaude PRIVATE -O3 -ffast-math -fopenmp)
+target_link_options(microclaude PRIVATE -fopenmp -static-openmp)
