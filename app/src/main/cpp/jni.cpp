@@ -36,11 +36,14 @@ Java_app_microclaude_Engine_generate(JNIEnv* e, jclass, jobjectArray turns, jflo
         e->DeleteLocalRef(a);
     }
     jmethodID on = e->GetMethodID(e->GetObjectClass(sink), "piece", "([B)V");
+    jmethodID log = e->GetMethodID(e->GetObjectClass(sink), "note", "([B)V");
     mc::Params p; p.temp = temp; p.topP = topP; p.maxNew = maxNew; p.candidates = candidates;
-    model->generate(t, p, [&](const std::string& s) {
+    auto send = [&](jmethodID to, const std::string& s) {
         jbyteArray a = e->NewByteArray(s.size());
         e->SetByteArrayRegion(a, 0, s.size(), (const jbyte*)s.data());
-        e->CallVoidMethod(sink, on, a);
+        e->CallVoidMethod(sink, to, a);
         e->DeleteLocalRef(a);
-    });
+    };
+    model->generate(t, p, [&](const std::string& s) { send(on, s); },
+                    [&](const std::string& s) { send(log, s); });
 }

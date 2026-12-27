@@ -25,16 +25,54 @@ function applyCfg() {
 }
 
 /* ---------- messages ---------- */
+const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EXT = { python: "py", javascript: "js", js: "js", html: "html", java: "java", css: "css", json: "json", bash: "sh", kotlin: "kt" };
+const fileName = (lang, n) => (lang === "html" ? "index" : "main") + (n > 1 ? n : "") + "." + (EXT[lang] || "txt");
+const refersBack = t => /^\s*(а|и|тогда|теперь)\s/i.test(t) ||
+  /(^|[^а-яё])(это|этот|эту|этого|то что|то, что|так же|также|такой же|тоже|ещё|еще|его|её|их|там|выше|как я|так как|сделай так|сдела\S? то|переделай|исправь|продолжай|продолжи|дальше)($|[^а-яё])/i.test(t);
+// Real checks only: what can actually be verified on the phone.
+function check(answer) {
+  const out = [];
+  answer.split("```").forEach((part, i) => {
+    if (i % 2 === 0) return;
+    const m = part.match(/^([\w+-]*)\n?([\s\S]*)$/), lang = m[1], code = m[2];
+    try {
+      if (lang === "json") { JSON.parse(code); out.push("Проверка JSON: пройдена"); }
+      else if (lang === "javascript" || lang === "js") { new Function(code); out.push("Проверка синтаксиса JS: пройдена (код не запускался)"); }
+      else {
+        const n = (c) => code.split(c).length - 1;
+        const ok = n("(") === n(")") && n("[") === n("]") && n("{") === n("}");
+        out.push("Проверка скобок в " + (lang || "коде") + ": " + (ok ? "сходятся (код не запускался)" : "НЕ сходятся"));
+      }
+    } catch (e) { out.push("Проверка синтаксиса: ошибка — " + e.message); }
+  });
+  return out;
+}
+function viewCode(name, lang, code) {
+  const row = el("div", "btns");
+  row.append(btn("Копировать", () => copy(code)),
+    btn("Скачать файл", () => native ? native.saveText(name, code) : toast("Только в приложении")));
+  if (tab === "code") row.append(btn("В проект", () => { closeSheet(); toFile(lang, code); }));
+  if (lang === "html") row.append(btn("Запустить", () => preview(code)));
+  sheet(name, el("pre", "view", code), row);
+}
+function stepsBlock(steps) {
+  const d = el("details", "steps");
+  d.append(el("summary", "", "Ход работы · " + steps.length));
+  for (const t of steps) d.append(el("div", "", t));
+  return d;
+}
 function rich(box, text) {
   box.replaceChildren();
+  let count = 0;
   text.split("```").forEach((part, i) => {
     if (i % 2 === 0) { if (part.trim()) box.append(el("div", "text", part.trim())); return; }
     const m = part.match(/^([\w+-]*)\n?([\s\S]*)$/), lang = m[1] || "code", code = m[2].replace(/\n$/, "");
-    const block = el("div", "codeblock"), bar = el("div", "bar"), pre = el("pre", "", code);
-    bar.append(el("span", "", lang), btn("Копировать", () => copy(code)));
-    if (tab === "code") bar.append(btn("В файл", () => toFile(lang, code)));
-    if (lang === "html") bar.append(btn("Запустить", () => preview(code)));
-    block.append(bar, pre); box.append(block);
+    const card = el("div", "filecard"), info = el("div"), name = fileName(lang, ++count);
+    info.append(el("b", "", name), el("small", "", code.split("\n").length + " строк · " + lang));
+    const eye = btn("", () => viewCode(name, lang, code), "eye");
+    eye.innerHTML = EYE; eye.setAttribute("aria-label", "Посмотреть код");
+    card.append(info, eye); box.append(card);
   });
   if (!box.childNodes.length) box.append(el("div", "text", ""));
 }
@@ -48,6 +86,7 @@ function bubble(m, last) {
   const n = el("div", "msg assistant"), head = el("div", "head"), body = el("div");
   head.append(el("div", "av"), el("span", "", MODELS[m.model]?.[0] || "MicroClaude"));
   rich(body, m.content); n.append(head, body);
+  if (m.steps) n.append(stepsBlock(m.steps));
   if (m.content) {
     const a = el("div", "actions");
     a.append(btn("Копировать", () => copy(m.content)));
@@ -93,15 +132,21 @@ function chrome() {
 async function reply() {
   const model = modelId();
   if (native && !installed().includes(model)) { toast(MODELS[model][0] + " пока нет в этой сборке"); return modelSheet(); }
-  const turns = [];
-  for (const m of chat.messages) {
-    const user = m.role === "user";
-    if (user === (turns.length % 2 === 0)) turns.push(m.content);
-    else turns[turns.length - 1] = m.content;
+  const asked = chat.messages.filter(m => m.role === "user").map(m => m.content);
+  let text = asked.at(-1);
+  const steps = [];
+  if (asked.length > 1 && refersBack(text)) {
+    const before = asked.slice(-4, -1);
+    text = [...before, text].join("\n");
+    steps.push("Сообщение ссылается на прошлые, взял из чата: " + before.map(t => "«" + t.slice(0, 60) + "»").join(", "));
+  } else steps.push("Отвечаю на последнее сообщение");
+  if (tab === "code" && attached && files[attached] != null) {
+    text += "\n```\n" + files[attached].slice(0, 700) + "\n```";
+    steps.push("Прочитал файл " + attached + (files[attached].length > 700 ? " (только начало)" : ""));
   }
-  if (tab === "code" && attached && files[attached] != null)
-    turns[turns.length - 1] += "\n```\n" + files[attached].slice(0, 700) + "\n```";
-  gen = { id: ++seq, chatId: chat.id, msg: { role: "assistant", content: "", model } };
+  const turns = [text];
+  steps.push("Модель " + MODELS[model][0] + (cfg.deep ? ", пишу 5 вариантов" : ", пишу ответ"));
+  gen = { id: ++seq, chatId: chat.id, started: Date.now(), msg: { role: "assistant", content: "", model, steps } };
   const node = bubble(gen.msg, false); node.classList.add("live"); gen.node = node;
   if (cfg.deep) rich(node.children[1], "Размышляю: пишу 5 вариантов и выбираю лучший…");
   $("messages").append(node); $("messages").scrollTop = 1e9; chrome();
@@ -114,9 +159,11 @@ window.onPiece = (id, piece) => {
   gen.msg.content += piece; rich(gen.node.children[1], gen.msg.content);
   if (stick) box.scrollTop = box.scrollHeight;
 };
+window.onNote = (id, note) => { if (gen?.id === id) gen.msg.steps.push(note); };
 window.onDone = async (id, error) => {
   if (gen?.id !== id) return;
   const g = gen; gen = null;
+  if (g.msg.content) g.msg.steps.push(...check(g.msg.content), "Готово за " + Math.max(1, Math.round((Date.now() - g.started) / 1000)) + " с");
   if (error) toast(error);
   if (g.msg.content) await saveMessage(g.chatId, g.msg);
   if (chat?.id === g.chatId) chat = await store.get(g.chatId);
@@ -124,7 +171,7 @@ window.onDone = async (id, error) => {
 };
 async function saveMessage(id, msg) {
   await store.append(id, msg);
-  const c = await store.get(id); c.messages.at(-1).model = msg.model; await store.put(c);
+  const c = await store.get(id); Object.assign(c.messages.at(-1), { model: msg.model, steps: msg.steps }); await store.put(c);
 }
 async function send() {
   if (gen) { native?.stop(); return; }

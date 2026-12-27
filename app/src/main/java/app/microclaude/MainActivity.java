@@ -93,8 +93,13 @@ public class MainActivity extends Activity {
                     JSONArray a = new JSONArray(turnsJson);
                     byte[][] turns = new byte[a.length()][];
                     for (int i = 0; i < turns.length; i++) turns[i] = a.getString(i).getBytes(StandardCharsets.UTF_8);
-                    Engine.generate(turns, temp, topP, maxNew, candidates,
-                        p -> js("onPiece(" + id + "," + JSONObject.quote(new String(p, StandardCharsets.UTF_8)) + ")"));
+                    Engine.generate(turns, temp, topP, maxNew, candidates, new Engine.Sink() {
+                        @Override public void piece(byte[] p) { send("onPiece", p); }
+                        @Override public void note(byte[] p) { send("onNote", p); }
+                        private void send(String fn, byte[] p) {
+                            js(fn + "(" + id + "," + JSONObject.quote(new String(p, StandardCharsets.UTF_8)) + ")");
+                        }
+                    });
                 } catch (Throwable e) {
                     error = String.valueOf(e.getMessage());
                 }

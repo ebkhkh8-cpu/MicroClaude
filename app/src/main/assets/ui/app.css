@@ -104,3 +104,11 @@ body.code #input{padding-left:4px}
 body.code .codeblock{border-radius:6px}
 body.code .model,body.code .new{border-radius:6px}
 body.code #send{border-radius:6px}
+
+.filecard{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;padding:10px 10px 10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-family:ui-monospace,monospace;font-size:14px}
+.filecard small{display:block;color:var(--muted);font-size:12px}
+.eye{width:40px;height:40px;border-radius:10px;background:var(--soft);display:grid;place-items:center;color:var(--accent);flex:none}
+.view{max-height:55vh;overflow:auto;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--code);font:13px/1.5 ui-monospace,monospace}
+.steps{margin-top:6px;font-size:12px;color:var(--muted)}
+.steps summary{cursor:pointer;padding:4px 0}
+.steps div{border-left:2px solid var(--line);padding:3px 0 3px 10px;white-space:pre-wrap;overflow-wrap:anywhere}

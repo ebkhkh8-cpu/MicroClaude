@@ -158,7 +158,8 @@ public:
         return body;
     }
 
-    void generate(const std::vector<std::string>& turns, Params p, const std::function<void(const std::string&)>& out) {
+    void generate(const std::vector<std::string>& turns, Params p, const std::function<void(const std::string&)>& out,
+                  const std::function<void(const std::string&)>& note = {}) {
         int maxNew = std::max(1, std::min(p.maxNew, ctx / 2));
         std::vector<int> ids = prompt(turns, ctx - maxNew);
         reset();
@@ -185,7 +186,11 @@ public:
             float any = stop ? 0 : unprompted(a);
             float score = (a.logp - 0.5f * any) / a.steps - 2 * repeated(a.tokens);
             if (score > top) { top = score; best = i; }
+            char head[64];
+            snprintf(head, sizeof head, "Вариант %d (оценка %.2f): ", (int)i + 1, score);
+            if (note) note(head + a.text);
         }
+        if (note) note("Выбран вариант " + std::to_string(best + 1));
         out(all[best].text);
     }
 

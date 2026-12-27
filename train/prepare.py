@@ -1,6 +1,7 @@
 """Downloads open datasets, trains the tokenizer, writes pretrain.bin and chat.bin."""
 import json, os, random, itertools
 import numpy as np
+from collections import Counter
 from datasets import load_dataset
 from tokenizer import Tokenizer, BOS, USER, BOT, END
 
@@ -29,31 +30,69 @@ def dialogs():
         q = (r["instruction"] + "\n" + r["input"]).strip()
         yield [(q, "```python\n" + r["output"] + "\n```")]
 
+FOLLOW = ["сделай это", "сделай то что я хочу", "сделай как я написал", "ну давай делай", "сделай так"]
+
+def vary(q):
+    """The same question the way people actually type it."""
+    v = q
+    if random.random() < 0.5: v = v.lower()
+    if random.random() < 0.6: v = v.rstrip("?!. ")
+    if random.random() < 0.3: v = v.replace("ё", "е")
+    if random.random() < 0.15: v = random.choice(["слушай, ", "а ", "бро ", "пж "]) + v
+    return v
+
+def project_chats():
+    seen, out = Counter(), []
+    folder = f"{HERE}/../data/dialogs"
+    for name in sorted(os.listdir(folder)):
+        if ".jsonl" not in name: continue
+        for line in open(f"{folder}/{name}", encoding="utf-8"):
+            m = json.loads(line)["messages"]
+            turns = [(u["content"], a["content"]) for u, a in zip(m[::2], m[1::2])]
+            # the same answer many times gets memorised and then given to any question
+            if all(seen[a] >= 8 for _, a in turns): continue
+            seen.update(a for _, a in turns)
+            out.append(turns)
+    return out
+
+def build_chats():
+    chats = list(dialogs())
+    own = [tuple(json.loads(l)) for l in open(f"{HERE}/identity.jsonl", encoding="utf-8") if l.strip()]
+    base = project_chats()
+    print(len(base), "project dialogs after removing repeats")
+    for _ in range(3):
+        chats += [[(vary(q), a) for q, a in c] for c in base]
+    for _ in range(40):
+        chats += [[(vary(q), a)] for q, a in own]
+    # "I want X" + "do it", joined the same way the app joins them
+    single = [c[0] for c in chats if len(c) == 1 and len(c[0][0]) < 200]
+    for q, a in random.sample(single, min(6000, len(single))):
+        chats.append([(q + "\n" + random.choice(FOLLOW), a)])
+    random.shuffle(chats)
+    return chats
+
+def write_chats(tok, chats):
+    with open("chat.bin", "wb") as f:
+        for c in chats:
+            ids = [BOS]
+            for u, a in c: ids += [USER] + tok.encode(u) + [BOT] + tok.encode(a) + [END]
+            if len(ids) <= 1024: np.array(ids, np.uint16).tofile(f)
+
 def main():
     random.seed(1)
+    if os.environ.get("CHAT_ONLY"):  # keep the tokenizer, so checkpoints stay valid
+        write_chats(Tokenizer.load("tokenizer.json"), build_chats())
+        return
     texts = list(stream(N_WIKI, "wikimedia/wikipedia", "20231101.ru")) + list(stream(N_STORY, "roneneldan/TinyStories"))
-    chats = list(dialogs())
-    own = [[tuple(json.loads(l))] for l in open(f"{HERE}/identity.jsonl", encoding="utf-8") if l.strip()]
-    base = []
-    for name in sorted(os.listdir(f"{HERE}/../data/dialogs")):
-        if ".jsonl" not in name: continue
-        for line in open(f"{HERE}/../data/dialogs/{name}", encoding="utf-8"):
-            m = json.loads(line)["messages"]
-            base.append([(u["content"], a["content"]) for u, a in zip(m[::2], m[1::2])])
-    print(len(base), "project dialogs")
-    chats += base * 4 + own * 100
-    random.shuffle(texts); random.shuffle(chats)
+    chats = build_chats()
+    random.shuffle(texts)
     sample = texts[:8000] + [t for c in chats[:12000] for p in c for t in p]
     tok = Tokenizer.train(sample)
     tok.save("tokenizer.json")
     with open("pretrain.bin", "wb") as f:
         for t in texts:
             np.array([BOS] + tok.encode(t) + [END], np.uint16).tofile(f)
-    with open("chat.bin", "wb") as f:
-        for c in chats:
-            ids = [BOS]
-            for u, a in c: ids += [USER] + tok.encode(u) + [BOT] + tok.encode(a) + [END]
-            if len(ids) <= 1024: np.array(ids, np.uint16).tofile(f)
+    write_chats(tok, chats)
 
 if __name__ == "__main__":
     main()
