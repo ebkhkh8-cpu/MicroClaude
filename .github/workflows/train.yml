@@ -13,7 +13,7 @@ concurrency: train
 env:
   GH_TOKEN: ${{ github.token }}
   ROUND: ${{ inputs.round || '1' }}
-  ROUNDS: ${{ inputs.rounds || '4' }}
+  ROUNDS: '12'  # mass training: 12 rounds of ~5 h, resumes from checkpoints
 jobs:
   data:
     runs-on: ubuntu-latest
