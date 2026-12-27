@@ -27,7 +27,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_app_microclaude_Engine_resume(JNIEnv*, jclass) { mc::Model::stop = false; }
 
 extern "C" JNIEXPORT void JNICALL
-Java_app_microclaude_Engine_generate(JNIEnv* e, jclass, jobjectArray turns, jfloat temp, jfloat topP, jint maxNew, jobject sink) {
+Java_app_microclaude_Engine_generate(JNIEnv* e, jclass, jobjectArray turns, jfloat temp, jfloat topP, jint maxNew, jint candidates, jobject sink) {
     if (!model) return;
     std::vector<std::string> t;
     for (int i = 0; i < e->GetArrayLength(turns); i++) {
@@ -36,7 +36,7 @@ Java_app_microclaude_Engine_generate(JNIEnv* e, jclass, jobjectArray turns, jflo
         e->DeleteLocalRef(a);
     }
     jmethodID on = e->GetMethodID(e->GetObjectClass(sink), "piece", "([B)V");
-    mc::Params p; p.temp = temp; p.topP = topP; p.maxNew = maxNew;
+    mc::Params p; p.temp = temp; p.topP = topP; p.maxNew = maxNew; p.candidates = candidates;
     model->generate(t, p, [&](const std::string& s) {
         jbyteArray a = e->NewByteArray(s.size());
         e->SetByteArrayRegion(a, 0, s.size(), (const jbyte*)s.data());

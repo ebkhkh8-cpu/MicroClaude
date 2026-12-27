@@ -8,7 +8,7 @@ const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const MODELS = { nano: ["NanoClaude", "30M · самая быстрая"], micro: ["MicroClaude", "60M · баланс"], mini: ["MiniClaude", "120M · самая умная"] };
 const native = window.MC;
 const store = new ChatStore();
-const cfg = Object.assign({ model: "micro", theme: "system", size: 16, temp: 0.2, topP: 0.9, max: 160, name: "", enter: false }, load("mc.cfg2", {}));
+const cfg = Object.assign({ model: "micro", theme: "system", size: 16, temp: 0.2, topP: 0.9, max: 160, name: "", enter: false, deep: false }, load("mc.cfg2", {}));
 let files = load("mc.files", {});
 let tab = "chat", chat = null, gen = null, seq = 0, attached = null, toastTimer;
 
@@ -73,6 +73,7 @@ function chrome() {
   $("modelBtn").textContent = MODELS[modelId()][0];
   $("mode").textContent = tab === "code" ? "microCode · без лимитов" : "Офлайн";
   $("input").placeholder = tab === "code" ? "Опиши задачу…" : "Ответить MicroClaude…";
+  $("deep").classList.toggle("on", cfg.deep);
   $("send").textContent = gen ? "■" : "↑";
   $("send").disabled = !gen && !$("input").value.trim();
   $("codebar").hidden = tab !== "code";
@@ -95,8 +96,9 @@ async function reply() {
     turns[turns.length - 1] += "\n```\n" + files[attached].slice(0, 700) + "\n```";
   gen = { id: ++seq, chatId: chat.id, msg: { role: "assistant", content: "", model } };
   const node = bubble(gen.msg, false); node.classList.add("live"); gen.node = node;
+  if (cfg.deep) rich(node.children[1], "Размышляю: пишу 5 вариантов и выбираю лучший…");
   $("messages").append(node); $("messages").scrollTop = 1e9; chrome();
-  if (native) native.generate(gen.id, model, JSON.stringify(turns), cfg.temp, cfg.topP, tab === "code" ? 192 : cfg.max);
+  if (native) native.generate(gen.id, model, JSON.stringify(turns), cfg.temp, cfg.topP, tab === "code" ? 192 : cfg.max, cfg.deep ? 5 : 1);
   else { onPiece(gen.id, "Это просмотр интерфейса. Модель отвечает только в приложении."); onDone(gen.id, ""); }
 }
 window.onPiece = (id, piece) => {
@@ -247,6 +249,7 @@ $("menu").onclick = () => { drawer(true); refresh(); };
 $("shade").onclick = () => drawer(false);
 $("newBtn").onclick = $("drawerNew").onclick = newChat;
 $("modelBtn").onclick = modelSheet;
+$("deep").onclick = () => { cfg.deep = !cfg.deep; applyCfg(); chrome(); };
 $("settingsBtn").onclick = settings;
 $("send").onclick = send;
 $("input").oninput = grow;

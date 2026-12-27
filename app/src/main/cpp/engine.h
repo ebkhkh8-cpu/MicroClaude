@@ -29,7 +29,7 @@ inline void matvec(const Q& m, const float* x, float* y) {
 
 struct Layer { std::vector<float> n1, n2; Q q, k, v, o, w1, w2, w3; };
 
-struct Params { float temp = 0.7f, topP = 0.9f, penalty = 1.05f; int maxNew = 256; };
+struct Params { float temp = 0.7f, topP = 0.9f, penalty = 1.05f; int maxNew = 256, candidates = 1; };
 
 class Model {
 public:
@@ -162,23 +162,90 @@ public:
         int maxNew = std::max(1, std::min(p.maxNew, ctx / 2));
         std::vector<int> ids = prompt(turns, ctx - maxNew);
         reset();
-        std::vector<float> lg;
-        for (size_t i = 0; i < ids.size() && !stop; i++) forward(ids[i], i + 1 == ids.size() ? &lg : nullptr);
+        std::vector<float> first;
+        for (size_t i = 0; i < ids.size() && !stop; i++) forward(ids[i], i + 1 == ids.size() ? &first : nullptr);
+        if (first.empty()) return;
         std::mt19937 rng(std::random_device{}());
-        std::string pending;
-        std::vector<int> made;
-        for (int n = 0; n < maxNew && !stop && !lg.empty(); n++) {
-            int t = sample(lg, made, p, rng);
-            if (t == END || t == USER || t == BOS) break;
-            made.push_back(t); pending += table[t];
-            size_t done = complete(pending);
-            if (done) { out(pending.substr(0, done)); pending.erase(0, done); }
-            if (pos >= ctx) break;
-            forward(t, &lg);
+        int count = std::max(1, std::min(p.candidates, 8));
+        std::vector<Candidate> all;
+        for (int c = 0; c < count && !stop; c++) {
+            Params q = p;
+            // several drafts: one careful, the rest more varied
+            if (count > 1) q.temp = c == 0 ? 0.f : std::max(p.temp, 0.3f + 0.1f * c);
+            pos = (int)ids.size();  // the prompt stays in the cache
+            all.push_back(draft(first, q, maxNew, rng, count == 1 ? &out : nullptr));
         }
+        if (count == 1 || all.empty()) return;
+        // Prefer answers that are likely for THIS question, not likely after any question.
+        size_t best = 0;
+        float top = -1e30f;
+        for (size_t i = 0; i < all.size(); i++) {
+            const Candidate& a = all[i];
+            if (a.tokens.empty()) continue;
+            float any = stop ? 0 : unprompted(a);
+            float score = (a.logp - 0.5f * any) / a.steps - 2 * repeated(a.tokens);
+            if (score > top) { top = score; best = i; }
+        }
+        out(all[best].text);
     }
 
 private:
+    struct Candidate { std::vector<int> tokens; std::string text; float logp = 0; int steps = 0; bool ended = false; };
+
+    static float logprob(const std::vector<float>& lg, int t) {
+        float mx = *std::max_element(lg.begin(), lg.end());
+        double sum = 0;
+        for (float v : lg) sum += std::exp(v - mx);
+        return lg[t] - mx - (float)std::log(sum);
+    }
+
+    Candidate draft(std::vector<float> lg, const Params& p, int maxNew, std::mt19937& rng,
+                    const std::function<void(const std::string&)>* out) {
+        Candidate c;
+        std::string pending;
+        for (int n = 0; n < maxNew && !stop; n++) {
+            int t = sample(lg, c.tokens, p, rng);
+            bool end = t == END || t == USER || t == BOS;
+            c.logp += logprob(lg, t); c.steps++;
+            if (end) { c.ended = true; break; }
+            c.tokens.push_back(t); pending += table[t];
+            size_t done = complete(pending);
+            if (done) {
+                std::string piece = pending.substr(0, done);
+                c.text += piece; pending.erase(0, done);
+                if (out) (*out)(piece);
+            }
+            if (pos >= ctx) break;
+            forward(t, &lg);
+        }
+        return c;
+    }
+
+    // Log-probability of the same answer after an empty question.
+    float unprompted(const Candidate& c) {
+        pos = 0;
+        std::vector<float> lg;
+        forward(BOS, nullptr); forward(USER, nullptr); forward(BOT, &lg);
+        float sum = 0;
+        for (size_t i = 0; i < c.tokens.size() && !stop; i++) {
+            sum += logprob(lg, c.tokens[i]);
+            if (pos >= ctx) return sum;
+            forward(c.tokens[i], &lg);
+        }
+        if (c.ended && !stop) sum += logprob(lg, END);
+        return sum;
+    }
+
+    // Share of 4-token runs that occur more than once: catches loops.
+    static float repeated(const std::vector<int>& t) {
+        if (t.size() < 8) return 0;
+        std::map<std::vector<int>, int> seen;
+        int again = 0;
+        for (size_t i = 0; i + 4 <= t.size(); i++)
+            if (seen[std::vector<int>(t.begin() + i, t.begin() + i + 4)]++) again++;
+        return (float)again / (t.size() - 3);
+    }
+
     bool ok = true;
     int pos = 0;
     Q emb;

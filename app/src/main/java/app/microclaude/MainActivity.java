@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
             return a.toString();
         }
 
-        @JavascriptInterface public void generate(int id, String model, String turnsJson, float temp, float topP, int maxNew) {
+        @JavascriptInterface public void generate(int id, String model, String turnsJson, float temp, float topP, int maxNew, int candidates) {
             Engine.resume();
             worker.execute(() -> {
                 String error = "";
@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
                     JSONArray a = new JSONArray(turnsJson);
                     byte[][] turns = new byte[a.length()][];
                     for (int i = 0; i < turns.length; i++) turns[i] = a.getString(i).getBytes(StandardCharsets.UTF_8);
-                    Engine.generate(turns, temp, topP, maxNew,
+                    Engine.generate(turns, temp, topP, maxNew, candidates,
                         p -> js("onPiece(" + id + "," + JSONObject.quote(new String(p, StandardCharsets.UTF_8)) + ")"));
                 } catch (Throwable e) {
                     error = String.valueOf(e.getMessage());
