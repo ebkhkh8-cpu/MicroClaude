@@ -46,7 +46,7 @@ function preview(html) { native ? native.preview(html) : toast("Запуск д�
 function bubble(m, last) {
   if (m.role === "user") return el("div", "msg user", m.content);
   const n = el("div", "msg assistant"), head = el("div", "head"), body = el("div");
-  head.append(el("div", "av", "µ"), el("span", "", MODELS[m.model]?.[0] || "MicroClaude"));
+  head.append(el("div", "av"), el("span", "", MODELS[m.model]?.[0] || "MicroClaude"));
   rich(body, m.content); n.append(head, body);
   if (m.content) {
     const a = el("div", "actions");
@@ -63,7 +63,7 @@ function render() {
     const hour = new Date().getHours(), hi = hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
     for (const t of tab === "code" ? ["Напиши функцию на Python", "Сделай HTML страницу", "Объясни KeyError"] : ["Привет!", "Что ты умеешь?", "Что такое нейросеть?"])
       chips.append(btn(t, () => { $("input").value = t; send(); }));
-    w.append(el("div", "av big", "µ"), el("h1", "", tab === "code" ? "microCode: что пишем?" : hi + (cfg.name ? ", " + cfg.name : "")), chips);
+    w.append(el("div", "av big"), el("h1", "", tab === "code" ? "microCode: что пишем?" : hi + (cfg.name ? ", " + cfg.name : "")), chips);
     box.append(w);
   } else chat.messages.forEach((m, i) => box.append(bubble(m, i === chat.messages.length - 1)));
   box.scrollTop = box.scrollHeight;
