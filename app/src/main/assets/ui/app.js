@@ -114,6 +114,33 @@ function copy(t) {
   document.execCommand("copy"); a.remove(); toast("Скопировано");
 }
 function preview(html) { native ? native.preview(html) : toast("Запуск доступен в приложении"); }
+const svg = d => '<svg viewBox="0 0 24 24">' + d + '</svg>';
+const ACT = {
+  copy: svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/>'),
+  share: svg('<path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/>'),
+  speak: svg('<path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>'),
+  like: svg('<path d="M7 11v9H4v-9zM7 11l4-7c2 0 3 1 2 4l-.5 2H19a2 2 0 0 1 2 2.3l-1.3 6a2 2 0 0 1-2 1.7H7"/>'),
+  dislike: svg('<path d="M17 13V4h3v9zM17 13l-4 7c-2 0-3-1-2-4l.5-2H5a2 2 0 0 1-2-2.3l1.3-6a2 2 0 0 1 2-1.7H17"/>'),
+  again: svg('<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/>') };
+function actions(m, last) {
+  const bar = el("div", "actions");
+  const add = (name, label, on) => { const b = btn("", on); b.innerHTML = ACT[name]; b.setAttribute("aria-label", label); b.title = label; bar.append(b); return b; };
+  add("copy", "Копировать", () => copy(m.content));
+  add("share", "Экспорт в файл", () => native ? native.saveText("microclaude-answer.txt", m.content) : toast("Только в приложении"));
+  add("speak", "Прочитать вслух", () => native ? native.speak(m.content.replace(/```[\s\S]*?(```|$)/g, " код ")) : toast("Только в приложении"));
+  const marks = {};
+  for (const [name, value, label] of [["like", 1, "Нравится"], ["dislike", -1, "Не нравится"]]) {
+    marks[value] = add(name, label, async () => {
+      m.rating = m.rating === value ? 0 : value;
+      for (const v of [1, -1]) marks[v].classList.toggle("on", m.rating === v);
+      await store.put(chat);
+      toast(m.rating ? "Оценка сохранена в чате" : "Оценка снята");
+    });
+    marks[value].classList.toggle("on", m.rating === value);
+  }
+  if (last) add("again", "Ответить заново", regenerate);
+  return bar;
+}
 function bubble(m, last) {
   if (m.role === "user") return el("div", "msg user", m.content);
   const n = el("div", "msg assistant"), head = el("div", "head"), body = el("div");
@@ -122,12 +149,7 @@ function bubble(m, last) {
   const end = m.steps?.at(-1);
   const took = typeof end === "string" && end.startsWith("Готово") ? end.replace("Готово за", "Ход работы ·") : "Ход работы";
   n.append(head); if (m.steps) n.append(stepsBar(m.steps, took)); n.append(body); n.body = body;
-  if (m.content) {
-    const a = el("div", "actions");
-    a.append(btn("Копировать", () => copy(m.content)));
-    if (last) a.append(btn("Заново", regenerate));
-    n.append(a);
-  }
+  if (m.content) n.append(actions(m, last));
   return n;
 }
 function render() {

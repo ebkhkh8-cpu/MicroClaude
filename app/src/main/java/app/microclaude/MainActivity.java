@@ -17,11 +17,14 @@ public class MainActivity extends Activity {
     private static final int SAVE = 2, OPEN = 3;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WebView web;
+    private android.speech.tts.TextToSpeech tts;
+    private boolean ttsReady;
     private String loaded, pendingText;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         web = new WebView(this);
+        tts = new android.speech.tts.TextToSpeech(this, status -> ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -39,7 +42,7 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.onBack && window.onBack()", r -> { if (!"true".equals(r)) finish(); });
     }
 
-    @Override protected void onDestroy() { Engine.stop(); worker.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { Engine.stop(); worker.shutdown(); tts.shutdown(); super.onDestroy(); }
 
     private void js(String code) { runOnUiThread(() -> web.evaluateJavascript(code, null)); }
 
@@ -108,6 +111,18 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void stop() { Engine.stop(); }
+
+        /** Reads with the phone's own voice; a second tap stops it. */
+        @JavascriptInterface public void speak(String text) {
+            runOnUiThread(() -> {
+                if (!ttsReady) { js("toast('На телефоне нет голосового движка')"); return; }
+                if (tts.isSpeaking()) { tts.stop(); return; }
+                boolean russian = text.matches("(?s).*[А-Яа-яЁё].*");
+                tts.setLanguage(java.util.Locale.forLanguageTag(russian ? "ru-RU" : "en-US"));
+                String part = text.length() > 3900 ? text.substring(0, 3900) : text;
+                tts.speak(part, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "answer");
+            });
+        }
 
         @JavascriptInterface public void openBackup() { pick(Intent.ACTION_OPEN_DOCUMENT, OPEN, null); }
         @JavascriptInterface public void saveText(String name, String text) {
