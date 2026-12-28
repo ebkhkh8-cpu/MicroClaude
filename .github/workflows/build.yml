@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    paths: ["app/**", "*.gradle", "gradle.properties", ".github/workflows/build.yml"]
+    paths: ["app/**", "train/make_wiki.py", "*.gradle", "gradle.properties", ".github/workflows/build.yml"]
   workflow_dispatch:
 permissions:
   contents: write
