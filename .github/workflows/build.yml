@@ -29,7 +29,8 @@ jobs:
       - name: Offline Wikipedia
         if: steps.wiki.outputs.cache-hit != 'true'
         continue-on-error: true
-        run: pip install datasets && python train/make_wiki.py app/src/main/assets/ui/wiki.js
+        timeout-minutes: 10
+        run: pip install pyarrow huggingface_hub && python train/make_wiki.py app/src/main/assets/ui/wiki.js
       - run: gradle :app:assembleDebug -PbuildNumber=${{ github.run_number }}
       - name: Publish APK
         run: |

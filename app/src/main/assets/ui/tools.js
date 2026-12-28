@@ -82,7 +82,7 @@ async function wiki(text) {
       if (!s) return null;
       body = s;
     }
-    return { answer: body + "\n\n— Википедия, статья «" + hit[0] + "» (CC BY-SA)", title: hit[0] };
+    return { answer: body + "\n\nЧто именно тебе интересно? С радостью расскажу, что знаю 😁\n(по Википедии, статья «" + hit[0] + "», CC BY-SA)", title: hit[0] };
   }
   return null;
 }

@@ -5,6 +5,8 @@ int main(int, char** v) {
     auto ids = m.encode(v[2]);
     for (int i : ids) printf("%d ", i);
     printf("\n");
+    std::string back = m.decode(ids);
+    if (back != v[2]) { fprintf(stderr, "round-trip mismatch\n"); return 2; }
     m.reset();
     std::vector<float> lg;
     for (int i : ids) m.forward(i, &lg);

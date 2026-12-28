@@ -125,3 +125,8 @@ body.code .msg.assistant .stepbar{font-size:13px}
 .tl:not(:last-child)::before{content:"";position:absolute;left:11px;top:26px;bottom:2px;width:1px;background:var(--line)}
 .tl div{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
 .tl.now,.tl.now i{color:var(--muted)}.tl.now i{color:var(--accent)}
+
+.tl details{min-width:0;flex:1}.tl pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;padding:8px;border-radius:8px;background:var(--code);font:12px/1.5 ui-monospace,monospace;max-height:30vh;overflow:auto}
+.cmd{display:flex;gap:8px;align-items:center;margin-top:8px;font-family:ui-monospace,monospace}
+.cmd input{flex:1;min-width:0;font:inherit;color:var(--text);background:var(--code);border:1px solid var(--line);border-radius:8px;padding:9px}
+#sheet pre.view{white-space:pre-wrap;overflow-wrap:anywhere}

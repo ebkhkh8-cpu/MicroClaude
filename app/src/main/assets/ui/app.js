@@ -59,16 +59,25 @@ function viewCode(name, lang, code) {
 const ICON = {
   chat: '<path d="M4 5h16v11H9l-5 4z"/>', file: '<path d="M3 5h7l2 2 2-2h7v13h-7l-2 2-2-2H3z"/><path d="M12 7v13"/>',
   run: '<path d="M5 7l5 5-5 5M12 18h7"/>', check: '<path d="M5 13l4 4L19 7"/>', dot: '<circle cx="12" cy="12" r="3"/>' };
-const iconFor = t => /^Сообщение|^Отвечаю/.test(t) ? "chat" : /^Прочитал|^Википедия/.test(t) ? "file" : /^Модель|^Калькулятор/.test(t) ? "run" : /^Проверка|^Готово/.test(t) ? "check" : "dot";
+const iconFor = t => /^Сообщение|^Отвечаю|^Прочитал сообщение/.test(t) ? "chat" : /^Прочитал|^Википедия|^Инструменты/.test(t) ? "file" : /^Модель|^Калькулятор|^Настройки/.test(t) ? "run" : /^Проверка|^Готово/.test(t) ? "check" : "dot";
+const opened = new Set();
 let openSteps = null;  // the list shown in the summary sheet
 function stepsSheet(steps, busy) {
+  if (openSteps !== steps) opened.clear();
   openSteps = steps;
   const list = el("div", "timeline");
-  for (const t of steps) {
-    const row = el("div", "tl"), i = el("i");
+  steps.forEach((step, n) => {
+    const t = step.t ?? step, row = el("div", "tl"), i = el("i");
     i.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[iconFor(t)] + '</svg>';
-    row.append(i, el("div", "", t)); list.append(row);
-  }
+    let body = el("div", "", t);
+    if (step.d) {
+      body = el("details");
+      body.open = opened.has(n);
+      body.ontoggle = () => body.open ? opened.add(n) : opened.delete(n);
+      body.append(el("summary", "", t + " ›"), el("pre", "", step.d));
+    }
+    row.append(i, body); list.append(row);
+  });
   if (busy) { const row = el("div", "tl now"); row.append(el("i", "", "●"), el("div", "", "Размышление")); list.append(row); }
   sheet("Сводка", list);
 }
@@ -110,7 +119,8 @@ function bubble(m, last) {
   const n = el("div", "msg assistant"), head = el("div", "head"), body = el("div");
   head.append(el("div", "av"), el("span", "", MODELS[m.model]?.[0] || "MicroClaude"));
   rich(body, m.content);
-  const took = m.steps?.at(-1)?.startsWith("Готово") ? m.steps.at(-1).replace("Готово за", "Ход работы ·") : "Ход работы";
+  const end = m.steps?.at(-1);
+  const took = typeof end === "string" && end.startsWith("Готово") ? end.replace("Готово за", "Ход работы ·") : "Ход работы";
   n.append(head); if (m.steps) n.append(stepsBar(m.steps, took)); n.append(body); n.body = body;
   if (m.content) {
     const a = el("div", "actions");
@@ -164,7 +174,7 @@ async function reply() {
   if (native && !installed().includes(model)) { toast(MODELS[model][0] + " пока нет в этой сборке"); return modelSheet(); }
   const asked = chat.messages.filter(m => m.role === "user").map(m => m.content);
   let text = asked.at(-1);
-  const steps = [];
+  const steps = [{ t: "Прочитал сообщение", d: text }, { t: "Инструменты: не подошли", d: "Калькулятор: в сообщении нет примера.\nВикипедия: подходящей статьи нет.\nОтвечает модель." }];
   if (asked.length > 1 && refersBack(text)) {
     const before = asked.slice(-4, -1);
     text = [...before, text].join("\n");
@@ -174,17 +184,18 @@ async function reply() {
     text += "\n```\n" + files[attached].slice(0, 700) + "\n```";
     steps.push("Прочитал файл " + attached + (files[attached].length > 700 ? " (только начало)" : ""));
   }
-  const turns = [text];
-  steps.push("Модель " + MODELS[model][0] + (cfg.deep ? ", пишу 5 вариантов" : ", пишу ответ"));
+  const turns = [text], limit = model === "mini" ? 192 : model === "nano" ? Math.min(cfg.max, 96) : cfg.max;
+  steps.push({ t: "Настройки ответа", d: "Креативность: " + cfg.temp + "\nРазнообразие слов: " + cfg.topP + "\nНе длиннее " + limit + " токенов" },
+    { t: "Модель " + MODELS[model][0] + (cfg.deep ? ", пишу 5 вариантов" : ", пишу ответ"), d: "Что получила модель:\n" + text });
   gen = { id: ++seq, chatId: chat.id, started: Date.now(), msg: { role: "assistant", content: "", model, steps } };
   const node = bubble(gen.msg, false); node.classList.add("live"); gen.node = node;
   gen.bar = stepsBar(gen.msg.steps, "Читаю вопрос", true); node.querySelector(".stepbar").replaceWith(gen.bar); tick();
   $("messages").append(node); $("messages").scrollTop = 1e9; chrome();
-  if (native) native.generate(gen.id, model, JSON.stringify(turns), cfg.temp, cfg.topP, model === "mini" ? 192 : model === "nano" ? Math.min(cfg.max, 96) : cfg.max, cfg.deep ? 5 : 1);
+  if (native) native.generate(gen.id, model, JSON.stringify(turns), cfg.temp, cfg.topP, limit, cfg.deep ? 5 : 1);
   else { onPiece(gen.id, "Это просмотр интерфейса. Модель отвечает только в приложении."); onDone(gen.id, ""); }
 }
 async function answerByTool(model, answer, step) {
-  const msg = { role: "assistant", content: answer, model, steps: [step, "Готово за 1 с"], tokens: 0 };
+  const msg = { role: "assistant", content: answer, model, steps: [{ t: "Прочитал сообщение", d: chat.messages.at(-1).content }, { t: step.split(/[:=]/)[0].trim(), d: step + "\n\nОтвет:\n" + answer }, "Готово за 1 с"], tokens: 0 };
   await saveMessage(chat.id, msg);
   chat = await store.get(chat.id); render(); refresh();
 }
@@ -196,13 +207,14 @@ window.onPiece = (id, piece) => {
 };
 window.onNote = (id, note) => {
   if (gen?.id !== id) return;
-  gen.msg.steps.push(note);
+  const cut = note.indexOf(": ");
+  gen.msg.steps.push(cut > 0 ? { t: note.slice(0, cut), d: note.slice(cut + 2) } : note);
   if (!$("sheet").hidden && openSteps === gen.msg.steps) stepsSheet(openSteps, true);
 };
 window.onDone = async (id, error) => {
   if (gen?.id !== id) return;
   const g = gen; gen = null;
-  if (g.msg.content) g.msg.steps.push(...check(g.msg.content), "Готово за " + Math.max(1, Math.round((Date.now() - g.started) / 1000)) + " с");
+  if (g.msg.content) g.msg.steps.push({ t: "Получил ответ: ≈" + (g.msg.tokens || 0) + " токенов", d: g.msg.content }, ...check(g.msg.content).map(c => ({ t: c.split(":")[0], d: c })), "Готово за " + Math.max(1, Math.round((Date.now() - g.started) / 1000)) + " с");
   if (error) toast(error);
   if (g.msg.content) await saveMessage(g.chatId, g.msg);
   if (chat?.id === g.chatId) chat = await store.get(g.chatId);
@@ -302,6 +314,60 @@ window.onBackup = async text => {
   try { await store.importAll(JSON.parse(text)); refresh(); toast("Чаты восстановлены"); } catch (e) { toast(e.message); }
 };
 
+/* ---------- pocket terminal ---------- */
+let termLog = "Карманный терминал. Напиши help.\n";
+function runJs(code) {
+  // A worker has no access to the page, the app bridge or the network.
+  const src = "const out=[];console.log=(...a)=>{out.push(a.map(String).join(' '))};onmessage=e=>{try{const r=(0,eval)(e.data);if(r!==undefined)out.push(String(r))}catch(x){out.push(String(x))}postMessage(out.join('\\n'))}";
+  return new Promise(done => {
+    const w = new Worker(URL.createObjectURL(new Blob([src])));
+    const end = text => { clearTimeout(timer); w.terminate(); done(text); };
+    const timer = setTimeout(() => end("Остановлено: дольше 3 секунд"), 3000);
+    w.onmessage = e => end(e.data.slice(0, 4000));
+    w.onerror = () => end("Ошибка запуска");
+    w.postMessage(code);
+  });
+}
+async function command(line) {
+  const [name, ...rest] = line.trim().split(/\s+/), arg = line.trim().slice(name.length).trim();
+  const has = Object.hasOwn(files, rest[0] || "");
+  switch (name) {
+    case "help": return "calc 2+2*3   — калькулятор\nwiki Франция — статья\nls / cat f   — файлы microCode\nwrite f текст — записать файл\nrm f         — удалить\njs 1+1       — выполнить JavaScript\nrun f        — запустить .js или .html\nmodels, date, clear";
+    case "calc": return calc(arg)?.answer ?? "Не понял пример";
+    case "wiki": return (await wiki("что такое " + arg))?.answer ?? "Статьи нет";
+    case "ls": return Object.keys(files).join("\n") || "Файлов нет";
+    case "cat": return has ? files[rest[0]] : "Нет такого файла";
+    case "write": if (!rest[0]) return "write имя текст"; files[rest[0]] = arg.slice(rest[0].length).trim(); saveFiles(); return "Записано";
+    case "rm": if (!has) return "Нет такого файла"; delete files[rest[0]]; saveFiles(); return "Удалено";
+    case "js": return runJs(arg);
+    case "run":
+      if (!has) return "Нет такого файла";
+      if (/\.js$/.test(rest[0])) return runJs(files[rest[0]]);
+      if (/\.html?$/.test(rest[0])) { preview(files[rest[0]]); return "Открыл"; }
+      return "Запускаются только .js и .html (Python на этом телефоне не выполняется)";
+    case "models": return installed().join(", ") || "Нет моделей";
+    case "date": return new Date().toLocaleString("ru");
+    default: return "Нет такой команды. Напиши help.";
+  }
+}
+function terminal() {
+  drawer(false);
+  const out = el("pre", "view", termLog), input = el("input"), form = el("form", "cmd");
+  Object.assign(input, { type: "text", placeholder: "help", autocapitalize: "off", spellcheck: false });
+  form.append(el("span", "", "$"), input);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const line = input.value.trim();
+    if (!line) return;
+    input.value = "";
+    const res = line === "clear" ? null : await command(line);
+    termLog = res === null ? "" : (termLog + "$ " + line + "\n" + res + "\n").slice(-20000);
+    out.textContent = termLog; out.scrollTop = out.scrollHeight;
+  };
+  sheet("Терминал", out, form);
+  out.scrollTop = out.scrollHeight; input.focus();
+}
+
 /* ---------- microCode files ---------- */
 function saveFiles() { save("mc.files", files); renderFiles(); }
 function renderFiles() {
@@ -345,6 +411,7 @@ $("newBtn").onclick = $("drawerNew").onclick = newChat;
 $("modelBtn").onclick = modelSheet;
 $("deep").onclick = () => { cfg.deep = !cfg.deep; applyCfg(); chrome(); };
 $("settingsBtn").onclick = settings;
+$("termBtn").onclick = terminal;
 $("send").onclick = send;
 $("input").oninput = grow;
 $("input").onkeydown = e => { if (e.key === "Enter" && cfg.enter && !e.shiftKey) { e.preventDefault(); send(); } };

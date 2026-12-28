@@ -92,6 +92,12 @@ public:
         return out;
     }
 
+    std::string decode(const std::vector<int>& ids) const {
+        std::string s;
+        for (int i : ids) s += table[i];
+        return s;
+    }
+
     void reset() { K.assign(layers, std::vector<float>((size_t)ctx * dim)); V = K; pos = 0; }
 
     // Feeds one token; fills logits when requested.
