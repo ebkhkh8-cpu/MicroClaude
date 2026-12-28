@@ -59,7 +59,7 @@ function viewCode(name, lang, code) {
 const ICON = {
   chat: '<path d="M4 5h16v11H9l-5 4z"/>', file: '<path d="M3 5h7l2 2 2-2h7v13h-7l-2 2-2-2H3z"/><path d="M12 7v13"/>',
   run: '<path d="M5 7l5 5-5 5M12 18h7"/>', check: '<path d="M5 13l4 4L19 7"/>', dot: '<circle cx="12" cy="12" r="3"/>' };
-const iconFor = t => /^Сообщение|^Отвечаю/.test(t) ? "chat" : /^Прочитал/.test(t) ? "file" : /^Модель/.test(t) ? "run" : /^Проверка|^Готово/.test(t) ? "check" : "dot";
+const iconFor = t => /^Сообщение|^Отвечаю/.test(t) ? "chat" : /^Прочитал|^Википедия/.test(t) ? "file" : /^Модель|^Калькулятор/.test(t) ? "run" : /^Проверка|^Готово/.test(t) ? "check" : "dot";
 let openSteps = null;  // the list shown in the summary sheet
 function stepsSheet(steps, busy) {
   openSteps = steps;
@@ -142,7 +142,8 @@ function chrome() {
   $("termModel").textContent = "MiniClaude · 120M";
   $("termStatus").textContent = gen ? (cfg.deep ? "◌ размышляю…" : "◌ пишу…") : native && !installed().includes("mini") ? "○ модели нет в сборке" : "● готов · офлайн · без лимитов";
   $("modelBtn").textContent = MODELS[modelId()][0];
-  $("mode").textContent = tab === "code" ? "" : "Офлайн";
+  const all = chat?.messages || [];
+  $("mode").textContent = all.length ? all.length + " сообщ. · " + all.filter(m => m.role === "user").length + " запр. · ≈" + all.reduce((n, m) => n + (m.tokens || 0), 0) + " ток." : tab === "code" ? "" : "Офлайн";
   $("input").placeholder = tab === "code" ? "Опиши задачу…" : "Ответить MicroClaude…";
   $("deep").classList.toggle("on", cfg.deep);
   $("send").textContent = gen ? "■" : "↑";
@@ -156,6 +157,10 @@ function chrome() {
 /* ---------- generation ---------- */
 async function reply() {
   const model = modelId();
+  const last = chat.messages.at(-1).content;
+  const math = calc(last), fact = math ? null : await wiki(last);
+  if (math || fact) return answerByTool(model, math ? math.answer : fact.answer,
+    math ? "Калькулятор: " + math.expr + " = " + math.answer : "Википедия: статья «" + fact.title + "»");
   if (native && !installed().includes(model)) { toast(MODELS[model][0] + " пока нет в этой сборке"); return modelSheet(); }
   const asked = chat.messages.filter(m => m.role === "user").map(m => m.content);
   let text = asked.at(-1);
@@ -178,10 +183,15 @@ async function reply() {
   if (native) native.generate(gen.id, model, JSON.stringify(turns), cfg.temp, cfg.topP, model === "mini" ? 192 : model === "nano" ? Math.min(cfg.max, 96) : cfg.max, cfg.deep ? 5 : 1);
   else { onPiece(gen.id, "Это просмотр интерфейса. Модель отвечает только в приложении."); onDone(gen.id, ""); }
 }
+async function answerByTool(model, answer, step) {
+  const msg = { role: "assistant", content: answer, model, steps: [step, "Готово за 1 с"], tokens: 0 };
+  await saveMessage(chat.id, msg);
+  chat = await store.get(chat.id); render(); refresh();
+}
 window.onPiece = (id, piece) => {
   if (gen?.id !== id) return;
   const box = $("messages"), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  gen.msg.content += piece; rich(gen.node.body, gen.msg.content);
+  gen.msg.content += piece; gen.msg.tokens = (gen.msg.tokens || 0) + 1; rich(gen.node.body, gen.msg.content);
   if (stick) box.scrollTop = box.scrollHeight;
 };
 window.onNote = (id, note) => {
@@ -201,7 +211,7 @@ window.onDone = async (id, error) => {
 };
 async function saveMessage(id, msg) {
   await store.append(id, msg);
-  const c = await store.get(id); Object.assign(c.messages.at(-1), { model: msg.model, steps: msg.steps }); await store.put(c);
+  const c = await store.get(id); Object.assign(c.messages.at(-1), { model: msg.model, steps: msg.steps, tokens: msg.tokens }); await store.put(c);
 }
 async function send() {
   if (gen) { native?.stop(); return; }

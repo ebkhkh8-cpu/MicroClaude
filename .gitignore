@@ -4,3 +4,4 @@ __pycache__/
 *.mclm
 build/
 .gradle/
+app/src/main/assets/ui/wiki.js
