@@ -3,6 +3,7 @@ import json, os, random, itertools
 import numpy as np
 from collections import Counter
 from datasets import load_dataset
+import synth
 from tokenizer import Tokenizer, BOS, USER, BOT, END
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -71,6 +72,7 @@ def build_chats():
     single = [c[0] for c in chats if len(c) == 1 and len(c[0][0]) < 200]
     for q, a in random.sample(single, min(6000, len(single))):
         chats.append([(q + "\n" + random.choice(FOLLOW), a)])
+    chats += synth.examples()
     random.shuffle(chats)
     return chats
 

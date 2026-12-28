@@ -215,7 +215,11 @@ private:
         Candidate c;
         std::string pending;
         for (int n = 0; n < maxNew && !stop; n++) {
-            int t = sample(lg, c.tokens, p, rng);
+            Params now = p;
+            size_t fences = 0;  // inside a code block repeats are normal, so they are not punished
+            for (size_t at = 0; (at = c.text.find("```", at)) != std::string::npos; at += 3) fences++;
+            if (fences % 2) now.penalty = 1;
+            int t = sample(lg, c.tokens, now, rng);
             bool end = t == END || t == USER || t == BOS;
             c.logp += logprob(lg, t); c.steps++;
             if (end) { c.ended = true; break; }

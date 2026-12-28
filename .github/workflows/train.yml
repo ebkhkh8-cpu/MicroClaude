@@ -31,7 +31,7 @@ jobs:
           gh release view data >/dev/null 2>&1 || gh release create data --title data --notes "tokenizer and training data" --latest=false
           assets=$(gh release view data --json assets -q '.assets[].name')
           cd train
-          if echo "$assets" | grep -qx chat-v3.marker; then echo "data already prepared"; exit 0; fi
+          if echo "$assets" | grep -qx chat-v4.marker; then echo "data already prepared"; exit 0; fi
           if echo "$assets" | grep -qx tokenizer.json && echo "$assets" | grep -qx pretrain.bin; then
             gh release download data -p tokenizer.json
             CHAT_ONLY=1 python prepare.py
@@ -40,8 +40,8 @@ jobs:
             python prepare.py
             gh release upload data tokenizer.json pretrain.bin chat-*.bin --clobber
           fi
-          echo 3 > chat-v3.marker
-          gh release upload data chat-v3.marker --clobber
+          echo 4 > chat-v4.marker
+          gh release upload data chat-v4.marker --clobber
           gh release view checkpoints >/dev/null 2>&1 || gh release create checkpoints --title checkpoints --notes checkpoints --latest=false
           gh release view models >/dev/null 2>&1 || gh release create models --title models --notes models --latest=false
   train:

@@ -101,6 +101,8 @@ function rich(box, text) {
   text.split("```").forEach((part, i) => {
     if (i % 2 === 0) { if (part.trim()) box.append(el("div", "text", part.trim())); return; }
     const m = part.match(/^([\w+-]*)\n?([\s\S]*)$/), lang = m[1] || "code", code = m[2].replace(/\n$/, "");
+    const picture = lang === "draw" && drawSvg(code);  // the picture grows as the commands arrive
+    if (picture) { const img = el("img", "pic"); img.src = "data:image/svg+xml," + encodeURIComponent(picture); box.append(img); }
     const card = el("div", "filecard"), info = el("div"), name = fileName(lang, ++count);
     info.append(el("b", "", name), el("small", "", code.split("\n").length + " строк · " + lang));
     const eye = btn("", () => viewCode(name, lang, code), "eye");
@@ -153,7 +155,6 @@ function bubble(m, last) {
   if (art) {
     const card = el("div", "filecard"), info = el("div"), eye = btn("", () => openArtifact(art), "eye");
     info.append(el("b", "", art.name), el("small", "", KIND[art.type])); eye.innerHTML = EYE; eye.setAttribute("aria-label", "Открыть");
-    if (art.type === "picture") { const img = el("img", "pic"); img.src = "data:image/svg+xml," + encodeURIComponent(art.files["picture.svg"]); body.append(img); }
     card.append(info, eye); body.append(card);
   }
   if (m.content) n.append(actions(m, last));
@@ -201,14 +202,9 @@ function chrome() {
 async function reply() {
   const model = modelId();
   const last = chat.messages.at(-1).content;
-  const made = await make(last);
-  if (made) {
-    const art = made.files ? addArtifact(made) : null;
-    await answerByTool(model, made.say, made.commands ? "Команды рисования: " + made.commands.join(", ") : "Мастерская: " + (art ? KIND[art.type] + " «" + art.name + "»" : "подсказка"), art?.id);
-    if (art?.type === "game") askApk(art);
-    return;
-  }
-  const math = calc(last), fact = math ? null : await wiki(last);
+  // "draw…", "make…" always go to the model: nothing ready-made answers for it
+  const wants = /^\s*(пожалуйста\s+|а\s+|ну\s+)?(сделай|напиши|создай|нарисуй|запили|хочу)/i.test(last);
+  const math = wants ? null : calc(last), fact = wants || math ? null : await wiki(last);
   if (math || fact) return answerByTool(model, math ? math.answer : fact.answer,
     math ? "Калькулятор: " + math.expr + " = " + math.answer : "Википедия: статья «" + fact.title + "»");
   if (native && !installed().includes(model)) { toast(MODELS[model][0] + " пока нет в этой сборке"); return modelSheet(); }
@@ -226,7 +222,7 @@ async function reply() {
   }
   const turns = [text];
   steps.push({ t: "Модель " + MODELS[model][0] + (cfg.deep ? ", пишу 5 вариантов" : ", пишу ответ"), d: "Что получила модель:\n" + text });
-  gen = { id: ++seq, chatId: chat.id, started: Date.now(), msg: { role: "assistant", content: "", model, steps } };
+  gen = { id: ++seq, chatId: chat.id, started: Date.now(), msg: { role: "assistant", content: "", model, steps }, ask: last };
   const node = bubble(gen.msg, false); node.classList.add("live"); gen.node = node;
   gen.bar = stepsBar(gen.msg.steps, "Читаю вопрос", true); node.querySelector(".stepbar").replaceWith(gen.bar); tick();
   $("messages").append(node); $("messages").scrollTop = 1e9; chrome();
@@ -255,10 +251,13 @@ window.onDone = async (id, error) => {
   const g = gen; gen = null;
   if (g.msg.content) g.msg.steps.push({ t: "Получил ответ: ≈" + (g.msg.tokens || 0) + " токенов", d: g.msg.content }, ...check(g.msg.content).map(c => ({ t: c.split(":")[0], d: c })), "Готово за " + Math.max(1, Math.round((Date.now() - g.started) / 1000)) + " с");
   if (error) toast(error);
+  const made = fromAnswer(g.ask, g.msg.content).map(addArtifact);
+  if (made.length) g.msg.artifact = made[0].id;
   if (g.msg.content) await saveMessage(g.chatId, g.msg);
   if (chat?.id === g.chatId) chat = await store.get(g.chatId);
   if (!$("sheet").hidden && openSteps === g.msg.steps) stepsSheet(openSteps, false);
   render(); refresh();
+  if (made[0]?.type === "game") askApk(made[0]);
 };
 async function saveMessage(id, msg) {
   await store.append(id, msg);
