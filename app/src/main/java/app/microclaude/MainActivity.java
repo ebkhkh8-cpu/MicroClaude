@@ -14,7 +14,7 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     private static final String[] MODELS = {"nano", "micro", "mini"};
-    private static final int SAVE = 2, OPEN = 3;
+    private static final int SAVE = 2, OPEN = 3, ATTACH = 4, VOICE = 5;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WebView web;
     private android.speech.tts.TextToSpeech tts;
@@ -124,6 +124,17 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void attach() { pick(Intent.ACTION_OPEN_DOCUMENT, ATTACH, null); }
+        /** The phone's own speech recognition; offline if a language pack is installed. */
+        @JavascriptInterface public void listen() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+                try { startActivityForResult(i, VOICE); }
+                catch (android.content.ActivityNotFoundException e) { js("toast('На телефоне нет распознавания речи')"); }
+            });
+        }
         @JavascriptInterface public void openBackup() { pick(Intent.ACTION_OPEN_DOCUMENT, OPEN, null); }
         @JavascriptInterface public void saveText(String name, String text) {
             pendingText = text;
@@ -148,7 +159,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void theme(boolean dark) {
             runOnUiThread(() -> {
-                int c = dark ? 0xFF262624 : 0xFFFAF9F5;
+                int c = dark ? 0xFF0D0D0D : 0xFFF0EEE6;
                 getWindow().setStatusBarColor(c);
                 getWindow().setNavigationBarColor(c);
                 getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : 0x2000 | 0x10);
@@ -163,7 +174,13 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        if (result != RESULT_OK || data == null) return;
+        if (code == VOICE) {
+            java.util.ArrayList<String> heard = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (heard != null && !heard.isEmpty()) js("onVoice(" + JSONObject.quote(heard.get(0)) + ")");
+            return;
+        }
+        if (data.getData() == null) return;
         Uri uri = data.getData();
         worker.execute(() -> {
             try {
@@ -172,13 +189,13 @@ public class MainActivity extends Activity {
                         o.write(pendingText.getBytes(StandardCharsets.UTF_8));
                     }
                     js("toast('Сохранено')");
-                } else if (code == OPEN) {
+                } else if (code == OPEN || code == ATTACH) {
                     ByteArrayOutputStream o = new ByteArrayOutputStream();
                     try (InputStream i = getContentResolver().openInputStream(uri)) {
                         byte[] buf = new byte[65536];
                         for (int n; (n = i.read(buf)) > 0; ) o.write(buf, 0, n);
                     }
-                    js("onBackup(" + JSONObject.quote(o.toString("UTF-8")) + ")");
+                    js((code == OPEN ? "onBackup(" : "onAttach(") + JSONObject.quote(o.toString("UTF-8")) + ")");
                 }
             } catch (Exception e) {
                 js("toast(" + JSONObject.quote("Ошибка: " + e.getMessage()) + ")");

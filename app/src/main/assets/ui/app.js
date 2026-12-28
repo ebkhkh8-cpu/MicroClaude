@@ -10,7 +10,7 @@ const native = window.MC;
 const store = new ChatStore();
 const cfg = Object.assign({ model: "micro", theme: "system", size: 16, temp: 0.2, topP: 0.9, max: 160, name: "", enter: false, deep: false }, load("mc.cfg2", {}));
 let files = load("mc.files", {});
-let tab = "chat", chat = null, gen = null, seq = 0, attached = null, toastTimer;
+let ghost = false, tab = "chat", chat = null, gen = null, seq = 0, attached = null, toastTimer;
 
 function toast(t) { const n = $("toast"); n.textContent = t; n.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => n.classList.remove("on"), 1800); }
 const installed = () => native ? JSON.parse(native.models()) : [];
@@ -155,12 +155,12 @@ function bubble(m, last) {
 function render() {
   const box = $("messages"); box.replaceChildren();
   if (!chat?.messages.length) {
-    const w = el("div", "welcome"), chips = el("div", "chips");
-    const hour = new Date().getHours(), hi = hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
-    for (const t of tab === "code" ? ["Напиши функцию на Python", "Сделай HTML страницу", "Объясни KeyError"] : ["Привет!", "Что ты умеешь?", "Что такое нейросеть?"])
-      chips.append(btn(t, () => { $("input").value = t; send(); }));
-    if (tab === "code") w.append(el("h1", "", "Что пишем?"), chips);
-    else w.append(el("div", "av big"), el("h1", "", hi + (cfg.name ? ", " + cfg.name : "")), chips);
+    const w = el("div", "welcome");
+    if (tab === "code") {
+      const chips = el("div", "chips");
+      for (const t of ["Напиши функцию на Python", "Сделай HTML страницу", "Объясни KeyError"]) chips.append(btn(t, () => { $("input").value = t; send(); }));
+      w.append(el("h1", "", "Что пишем?"), chips);
+    } else w.append(el("div", "av big"), el("h1", "", ghost ? "Это временный чат" : cfg.name ? "Что обдумаем, " + cfg.name + "?" : "Что обдумаем?"));
     box.append(w);
   } else chat.messages.forEach((m, i) => box.append(bubble(m, i === chat.messages.length - 1)));
   box.scrollTop = box.scrollHeight;
@@ -173,11 +173,13 @@ function chrome() {
   $("term").classList.toggle("busy", !!gen);
   $("termModel").textContent = "MiniClaude · 120M";
   $("termStatus").textContent = gen ? (cfg.deep ? "◌ размышляю…" : "◌ пишу…") : native && !installed().includes("mini") ? "○ модели нет в сборке" : "● готов · офлайн · без лимитов";
-  $("modelBtn").textContent = MODELS[modelId()][0];
+  $("modelBtn").replaceChildren(el("b", "", MODELS[modelId()][0]), el("span", "", cfg.deep ? " Глубокий" : " Быстрый"));
+  $("newBtn").hidden = !chat?.messages.length;
+  $("ghostBtn").hidden = !!chat?.messages.length;
+  $("ghostBtn").classList.toggle("on", ghost);
   const all = chat?.messages || [];
-  $("mode").textContent = all.length ? all.length + " сообщ. · " + all.filter(m => m.role === "user").length + " запр. · ≈" + all.reduce((n, m) => n + (m.tokens || 0), 0) + " ток." : tab === "code" ? "" : "Офлайн";
-  $("input").placeholder = tab === "code" ? "Опиши задачу…" : "Ответить MicroClaude…";
-  $("deep").classList.toggle("on", cfg.deep);
+  $("mode").textContent = all.length ? all.length + " сообщ. · " + all.filter(m => m.role === "user").length + " запр. · ≈" + all.reduce((n, m) => n + (m.tokens || 0), 0) + " ток." : "MicroClaude может ошибаться · всё на устройстве";
+  $("input").placeholder = tab === "code" ? "Опиши задачу…" : "Спросите MicroClaude";
   $("send").textContent = gen ? "■" : "↑";
   $("send").disabled = !gen && !$("input").value.trim();
   $("codebar").hidden = tab !== "code";
@@ -251,7 +253,7 @@ async function send() {
   if (gen) { native?.stop(); return; }
   const text = $("input").value.trim();
   if (!text) return;
-  if (!chat) { chat = await store.create("Новый чат", modelId()); chat.kind = tab; await store.put(chat); }
+  if (!chat) { chat = await store.create("Новый чат", modelId()); chat.kind = ghost ? "tmp" : tab; await store.put(chat); }
   await store.append(chat.id, { role: "user", content: text });
   chat = await store.get(chat.id);
   $("input").value = ""; grow(); render(); refresh(); reply();
@@ -267,15 +269,17 @@ function drawer(open) { $("drawer").classList.toggle("open", open); $("shade").h
 function stopGen() { if (gen) { native?.stop(); gen = null; } }
 async function refresh() {
   const list = $("list"); list.replaceChildren();
-  for (const c of (await store.all()).filter(c => (c.kind || "chat") === tab)) {
+  const q = $("search").value.trim().toLowerCase();
+  for (const c of (await store.all()).filter(c => c.kind !== "tmp" && (!q || c.title.toLowerCase().includes(q) || c.messages.some(m => m.content.toLowerCase().includes(q))))) {
     const item = el("div", "item" + (chat?.id === c.id ? " on" : ""));
-    item.append(btn(c.title, () => { stopGen(); chat = c; render(); refresh(); drawer(false); }),
+    item.append(btn((c.kind === "code" ? "›_ " : "") + c.title, () => { stopGen(); dropGhost(); tab = c.kind || "chat"; chat = c; render(); refresh(); drawer(false); }),
       btn("×", async () => { if (!confirm("Удалить этот чат?")) return; if (chat?.id === c.id) { stopGen(); chat = null; } await store.remove(c.id); render(); refresh(); }, "x"));
     list.append(item);
   }
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
 }
-function newChat() { stopGen(); chat = null; drawer(false); render(); refresh(); }
+function dropGhost() { if (chat?.kind === "tmp") store.remove(chat.id); ghost = false; }
+function newChat() { stopGen(); dropGhost(); chat = null; drawer(false); render(); refresh(); }
 function setTab(t) { tab = t; attached = null; newChat(); }
 
 /* ---------- sheets ---------- */
@@ -431,7 +435,6 @@ $("menu").onclick = () => { drawer(true); refresh(); };
 $("shade").onclick = () => drawer(false);
 $("newBtn").onclick = $("drawerNew").onclick = newChat;
 $("modelBtn").onclick = modelSheet;
-$("deep").onclick = () => { cfg.deep = !cfg.deep; applyCfg(); chrome(); };
 $("settingsBtn").onclick = settings;
 $("termBtn").onclick = terminal;
 $("send").onclick = send;
@@ -439,4 +442,5 @@ $("input").oninput = grow;
 $("input").onkeydown = e => { if (e.key === "Enter" && cfg.enter && !e.shiftKey) { e.preventDefault(); send(); } };
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyCfg);
-applyCfg(); render(); refresh();
+applyCfg(); render(); 
+store.all().then(all => Promise.all(all.filter(c => c.kind === "tmp").map(c => store.remove(c.id)))).then(refresh);
