@@ -5,7 +5,7 @@ const btn = (text, on, cls) => { const b = el("button", cls, text); b.onclick = 
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-const MODELS = { nano: ["NanoClaude", "30M · самая быстрая"], micro: ["MicroClaude", "60M · баланс"], mini: ["MiniClaude", "120M · самая умная"] };
+const MODELS = { nano: ["NanoClaude", "30M · быстрые ответы и короткие разговоры"], micro: ["MicroClaude", "60M · разговоры и простые задачи"], mini: ["MiniClaude", "120M · длинные тексты, код, microCode"] };
 const native = window.MC;
 const store = new ChatStore();
 const cfg = Object.assign({ model: "micro", theme: "system", size: 16, temp: 0.2, topP: 0.9, max: 160, name: "", enter: false, deep: false }, load("mc.cfg2", {}));
@@ -175,7 +175,7 @@ async function reply() {
   const node = bubble(gen.msg, false); node.classList.add("live"); gen.node = node;
   gen.bar = stepsBar(gen.msg.steps, "Читаю вопрос", true); node.querySelector(".stepbar").replaceWith(gen.bar); tick();
   $("messages").append(node); $("messages").scrollTop = 1e9; chrome();
-  if (native) native.generate(gen.id, model, JSON.stringify(turns), cfg.temp, cfg.topP, tab === "code" ? 192 : cfg.max, cfg.deep ? 5 : 1);
+  if (native) native.generate(gen.id, model, JSON.stringify(turns), cfg.temp, cfg.topP, model === "mini" ? 192 : model === "nano" ? Math.min(cfg.max, 96) : cfg.max, cfg.deep ? 5 : 1);
   else { onPiece(gen.id, "Это просмотр интерфейса. Модель отвечает только в приложении."); onDone(gen.id, ""); }
 }
 window.onPiece = (id, piece) => {

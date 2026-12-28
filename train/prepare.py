@@ -74,8 +74,24 @@ def build_chats():
     random.shuffle(chats)
     return chats
 
+def role(chats, name):
+    """Each model gets its own speciality plus a bit of the rest, so nothing is forgotten."""
+    if name == "micro": return chats  # the all-rounder
+    def big(c): return any(len(a) > 250 or "```" in a for _, a in c)
+    long_ = [c for c in chats if big(c)]
+    short = [c for c in chats if not big(c)]
+    main, rest = (short, long_) if name == "nano" else (long_, short)
+    out = main + random.sample(rest, min(len(rest), len(main) // (6 if name == "nano" else 3)))
+    random.shuffle(out)
+    print(name, "examples:", len(out), "of them speciality:", len(main))
+    return out
+
 def write_chats(tok, chats):
-    with open("chat.bin", "wb") as f:
+    for name in ("nano", "micro", "mini"):
+        write_bin(f"chat-{name}.bin", tok, role(chats, name))
+
+def write_bin(path, tok, chats):
+    with open(path, "wb") as f:
         for c in chats:
             ids = [BOS]
             for u, a in c: ids += [USER] + tok.encode(u) + [BOT] + tok.encode(a) + [END]

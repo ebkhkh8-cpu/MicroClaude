@@ -30,7 +30,7 @@ def main():
     torch.set_num_threads(os.cpu_count())
     tok = Tokenizer.load("tokenizer.json")
     pre = np.memmap("pretrain.bin", np.uint16, "r")
-    chat = np.memmap("chat.bin", np.uint16, "r")
+    chat = np.memmap(f"chat-{a.model}.bin", np.uint16, "r")
     model = LM(CONFIGS[a.model])
     opt = torch.optim.AdamW(model.parameters(), lr=6e-4, betas=(0.9, 0.95), weight_decay=0.05)
     step, seen, ck = 0, 0, f"{a.model}.pt"
