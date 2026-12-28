@@ -16,3 +16,4 @@ android {
     androidResources { noCompress "mclm" }
     externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt" } }
 }
+dependencies { implementation "com.android.tools.build:apksig:8.7.3" }

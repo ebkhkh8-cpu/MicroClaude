@@ -14,12 +14,14 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     private static final String[] MODELS = {"nano", "micro", "mini"};
-    private static final int SAVE = 2, OPEN = 3, ATTACH = 4, VOICE = 5;
+    private static final int SAVE = 2, OPEN = 3, ATTACH = 4, VOICE = 5, SAVE_FILE = 6;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WebView web;
     private android.speech.tts.TextToSpeech tts;
     private boolean ttsReady;
+    private final ExecutorService tools = Executors.newSingleThreadExecutor();
     private String loaded, pendingText;
+    private File pendingFile;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -42,7 +44,7 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.onBack && window.onBack()", r -> { if (!"true".equals(r)) finish(); });
     }
 
-    @Override protected void onDestroy() { Engine.stop(); worker.shutdown(); tts.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { Engine.stop(); worker.shutdown(); tools.shutdown(); tts.shutdown(); super.onDestroy(); }
 
     private void js(String code) { runOnUiThread(() -> web.evaluateJavascript(code, null)); }
 
@@ -124,6 +126,51 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void saveZip(String name, String filesJson) {
+            tools.execute(() -> {
+                try {
+                    JSONObject files = new JSONObject(filesJson);
+                    File zip = new File(getCacheDir(), "export.zip");
+                    try (java.util.zip.ZipOutputStream o = new java.util.zip.ZipOutputStream(new FileOutputStream(zip))) {
+                        for (java.util.Iterator<String> k = files.keys(); k.hasNext(); ) {
+                            String n = k.next();
+                            o.putNextEntry(new java.util.zip.ZipEntry(n));
+                            o.write(files.getString(n).getBytes(StandardCharsets.UTF_8));
+                            o.closeEntry();
+                        }
+                    }
+                    save(zip, name);
+                } catch (Exception e) { js("toast(" + JSONObject.quote("Ошибка ZIP: " + e.getMessage()) + ")"); }
+            });
+        }
+        @JavascriptInterface public void buildApk(String name, String html) {
+            js("toast('Собираю APK…')");
+            tools.execute(() -> {
+                try { save(ApkMaker.build(MainActivity.this, name, html), name + ".apk"); }
+                catch (Exception e) { js("toast(" + JSONObject.quote("Ошибка сборки: " + e.getMessage()) + ")"); }
+            });
+        }
+        /** The phone's own shell, inside this app's private folder. Only the terminal calls it. */
+        @JavascriptInterface public void shell(int id, String command) {
+            tools.execute(() -> {
+                String out;
+                try {
+                    File home = new File(getFilesDir(), "home"), log = new File(getCacheDir(), "shell.txt");
+                    home.mkdirs();
+                    ProcessBuilder pb = new ProcessBuilder("/system/bin/sh", "-c", command).directory(home)
+                        .redirectErrorStream(true).redirectOutput(log);
+                    pb.environment().put("HOME", home.getPath());
+                    Process p = pb.start();
+                    boolean done = p.waitFor(10, TimeUnit.SECONDS);
+                    if (!done) p.destroyForcibly();
+                    byte[] buf = new byte[8000];
+                    int n = 0;
+                    try (InputStream in = new FileInputStream(log)) { n = Math.max(0, in.read(buf)); }
+                    out = new String(buf, 0, n, StandardCharsets.UTF_8) + (done ? "" : "\n[остановлено через 10 с]");
+                } catch (Exception e) { out = String.valueOf(e.getMessage()); }
+                js("onShell(" + id + "," + JSONObject.quote(out) + ")");
+            });
+        }
         @JavascriptInterface public void attach() { pick(Intent.ACTION_OPEN_DOCUMENT, ATTACH, null); }
         /** The phone's own speech recognition; offline if a language pack is installed. */
         @JavascriptInterface public void listen() {
@@ -167,6 +214,11 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void save(File file, String name) {
+        pendingFile = file;
+        runOnUiThread(() -> pick(Intent.ACTION_CREATE_DOCUMENT, SAVE_FILE, name.replaceAll("[\\\\/:*?\"<>|]", "_")));
+    }
+
     private void pick(String action, int code, String name) {
         Intent i = new Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         if (name != null) i.putExtra(Intent.EXTRA_TITLE, name);
@@ -184,7 +236,13 @@ public class MainActivity extends Activity {
         Uri uri = data.getData();
         worker.execute(() -> {
             try {
-                if (code == SAVE) {
+                if (code == SAVE_FILE) {
+                    try (InputStream i = new FileInputStream(pendingFile); OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                        byte[] buf = new byte[65536];
+                        for (int n; (n = i.read(buf)) > 0; ) o.write(buf, 0, n);
+                    }
+                    js(pendingFile.getName().endsWith(".apk") ? "toast('APK сохранён, открой его в Файлах')" : "toast('Сохранено')");
+                } else if (code == SAVE) {
                     try (OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
                         o.write(pendingText.getBytes(StandardCharsets.UTF_8));
                     }

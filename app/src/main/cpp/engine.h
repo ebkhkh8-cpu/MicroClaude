@@ -166,8 +166,8 @@ public:
 
     void generate(const std::vector<std::string>& turns, Params p, const std::function<void(const std::string&)>& out,
                   const std::function<void(const std::string&)>& note = {}) {
-        int maxNew = std::max(1, std::min(p.maxNew, ctx / 2));
-        std::vector<int> ids = prompt(turns, ctx - maxNew);
+        std::vector<int> ids = prompt(turns, std::max(ctx / 2, ctx - 96));  // room stays for the answer
+        int maxNew = std::max(1, std::min(p.maxNew, ctx - (int)ids.size()));
         reset();
         std::vector<float> first;
         for (size_t i = 0; i < ids.size() && !stop; i++) forward(ids[i], i + 1 == ids.size() ? &first : nullptr);

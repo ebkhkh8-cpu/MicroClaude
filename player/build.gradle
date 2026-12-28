@@ -1,0 +1,14 @@
+// Template app: the phone copies it, puts a game inside and signs it.
+plugins { id "com.android.application" }
+android {
+    namespace "app.player"
+    compileSdk 35
+    defaultConfig {
+        applicationId "app.microgame.g0000000000"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+    lint { checkReleaseBuilds false }
+}

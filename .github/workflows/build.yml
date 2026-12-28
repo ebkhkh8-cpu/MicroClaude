@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    paths: ["app/**", "train/make_wiki.py", "*.gradle", "gradle.properties", ".github/workflows/build.yml"]
+    paths: ["app/**", "player/**", "train/make_wiki.py", "*.gradle", "gradle.properties", ".github/workflows/build.yml"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -31,6 +31,16 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         run: pip install pyarrow huggingface_hub && python train/make_wiki.py app/src/main/assets/ui/wiki.js
+      - name: Build the game template APK
+        run: |
+          gradle :player:assembleRelease
+          cp player/build/outputs/apk/release/player-release-unsigned.apk app/src/main/assets/player.apk
+          python3 - <<'PY'
+          import zipfile
+          m = zipfile.ZipFile("app/src/main/assets/player.apk").read("AndroidManifest.xml")
+          for s in ("app.microgame.g0000000000", "MicroGameTitle__________"):
+              assert s.encode("utf-16le") in m or s.encode() in m, s + " not found in manifest"
+          PY
       - run: gradle :app:assembleDebug -PbuildNumber=${{ github.run_number }}
       - name: Publish APK
         run: |

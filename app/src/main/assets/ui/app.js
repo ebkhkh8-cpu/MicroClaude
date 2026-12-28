@@ -8,8 +8,10 @@ const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const MODELS = { nano: ["NanoClaude", "30M · быстрые ответы и короткие разговоры"], micro: ["MicroClaude", "60M · разговоры и простые задачи"], mini: ["MiniClaude", "120M · длинные тексты, код, microCode"] };
 const native = window.MC;
 const store = new ChatStore();
+const TEMP = 0.2, TOP_P = 0.9, MAX_NEW = 384;
 const cfg = Object.assign({ model: "micro", theme: "system", size: 16, temp: 0.2, topP: 0.9, max: 160, name: "", enter: false, deep: false }, load("mc.cfg2", {}));
 let files = load("mc.files", {});
+let page = null, project = null, projects = load("mc.projects", []), artifacts = load("mc.artifacts", []);
 let ghost = false, tab = "chat", chat = null, gen = null, seq = 0, attached = null, toastTimer;
 
 function toast(t) { const n = $("toast"); n.textContent = t; n.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => n.classList.remove("on"), 1800); }
@@ -60,22 +62,20 @@ const ICON = {
   chat: '<path d="M4 5h16v11H9l-5 4z"/>', file: '<path d="M3 5h7l2 2 2-2h7v13h-7l-2 2-2-2H3z"/><path d="M12 7v13"/>',
   run: '<path d="M5 7l5 5-5 5M12 18h7"/>', check: '<path d="M5 13l4 4L19 7"/>', dot: '<circle cx="12" cy="12" r="3"/>' };
 const iconFor = t => /^Сообщение|^Отвечаю|^Прочитал сообщение/.test(t) ? "chat" : /^Прочитал|^Википедия|^Инструменты/.test(t) ? "file" : /^Модель|^Калькулятор|^Настройки/.test(t) ? "run" : /^Проверка|^Готово/.test(t) ? "check" : "dot";
-const opened = new Set();
 let openSteps = null;  // the list shown in the summary sheet
+function stepDetail(steps, step) {
+  openSteps = null;
+  sheet(step.t, btn("‹ Назад", () => stepsSheet(steps, gen?.msg.steps === steps), "back"), el("pre", "view", step.d),
+    btn("Копировать", () => copy(step.d), "opt"));
+}
 function stepsSheet(steps, busy) {
-  if (openSteps !== steps) opened.clear();
   openSteps = steps;
   const list = el("div", "timeline");
   steps.forEach((step, n) => {
     const t = step.t ?? step, row = el("div", "tl"), i = el("i");
     i.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[iconFor(t)] + '</svg>';
-    let body = el("div", "", t);
-    if (step.d) {
-      body = el("details");
-      body.open = opened.has(n);
-      body.ontoggle = () => body.open ? opened.add(n) : opened.delete(n);
-      body.append(el("summary", "", t + " ›"), el("pre", "", step.d));
-    }
+    const body = step.d ? btn("", () => stepDetail(steps, step), "go") : el("div", "", t);
+    if (step.d) body.append(el("span", "", t), el("em", "", "›"));
     row.append(i, body); list.append(row);
   });
   if (busy) { const row = el("div", "tl now"); row.append(el("i", "", "●"), el("div", "", "Размышление")); list.append(row); }
@@ -149,6 +149,13 @@ function bubble(m, last) {
   const end = m.steps?.at(-1);
   const took = typeof end === "string" && end.startsWith("Готово") ? end.replace("Готово за", "Ход работы ·") : "Ход работы";
   n.append(head); if (m.steps) n.append(stepsBar(m.steps, took)); n.append(body); n.body = body;
+  const art = m.artifact && artifacts.find(a => a.id === m.artifact);
+  if (art) {
+    const card = el("div", "filecard"), info = el("div"), eye = btn("", () => openArtifact(art), "eye");
+    info.append(el("b", "", art.name), el("small", "", KIND[art.type])); eye.innerHTML = EYE; eye.setAttribute("aria-label", "Открыть");
+    if (art.type === "picture") { const img = el("img", "pic"); img.src = "data:image/svg+xml," + encodeURIComponent(art.files["picture.svg"]); body.append(img); }
+    card.append(info, eye); body.append(card);
+  }
   if (m.content) n.append(actions(m, last));
   return n;
 }
@@ -167,6 +174,8 @@ function render() {
   chrome();
 }
 function chrome() {
+  if (window.season) season();
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", page ? b.dataset.page === page : b.dataset.tab === tab));
   const code = tab === "code";
   if (document.body.classList.contains("code") !== code) { document.body.classList.toggle("code", code); applyCfg(); }
   $("term").hidden = !code;
@@ -192,6 +201,13 @@ function chrome() {
 async function reply() {
   const model = modelId();
   const last = chat.messages.at(-1).content;
+  const made = await make(last);
+  if (made) {
+    const art = made.files ? addArtifact(made) : null;
+    await answerByTool(model, made.say, made.commands ? "Команды рисования: " + made.commands.join(", ") : "Мастерская: " + (art ? KIND[art.type] + " «" + art.name + "»" : "подсказка"), art?.id);
+    if (art?.type === "game") askApk(art);
+    return;
+  }
   const math = calc(last), fact = math ? null : await wiki(last);
   if (math || fact) return answerByTool(model, math ? math.answer : fact.answer,
     math ? "Калькулятор: " + math.expr + " = " + math.answer : "Википедия: статья «" + fact.title + "»");
@@ -208,18 +224,17 @@ async function reply() {
     text += "\n```\n" + files[attached].slice(0, 700) + "\n```";
     steps.push("Прочитал файл " + attached + (files[attached].length > 700 ? " (только начало)" : ""));
   }
-  const turns = [text], limit = model === "mini" ? 192 : model === "nano" ? Math.min(cfg.max, 96) : cfg.max;
-  steps.push({ t: "Настройки ответа", d: "Креативность: " + cfg.temp + "\nРазнообразие слов: " + cfg.topP + "\nНе длиннее " + limit + " токенов" },
-    { t: "Модель " + MODELS[model][0] + (cfg.deep ? ", пишу 5 вариантов" : ", пишу ответ"), d: "Что получила модель:\n" + text });
+  const turns = [text];
+  steps.push({ t: "Модель " + MODELS[model][0] + (cfg.deep ? ", пишу 5 вариантов" : ", пишу ответ"), d: "Что получила модель:\n" + text });
   gen = { id: ++seq, chatId: chat.id, started: Date.now(), msg: { role: "assistant", content: "", model, steps } };
   const node = bubble(gen.msg, false); node.classList.add("live"); gen.node = node;
   gen.bar = stepsBar(gen.msg.steps, "Читаю вопрос", true); node.querySelector(".stepbar").replaceWith(gen.bar); tick();
   $("messages").append(node); $("messages").scrollTop = 1e9; chrome();
-  if (native) native.generate(gen.id, model, JSON.stringify(turns), cfg.temp, cfg.topP, limit, cfg.deep ? 5 : 1);
+  if (native) native.generate(gen.id, model, JSON.stringify(turns), TEMP, TOP_P, MAX_NEW, cfg.deep ? 5 : 1);
   else { onPiece(gen.id, "Это просмотр интерфейса. Модель отвечает только в приложении."); onDone(gen.id, ""); }
 }
-async function answerByTool(model, answer, step) {
-  const msg = { role: "assistant", content: answer, model, steps: [{ t: "Прочитал сообщение", d: chat.messages.at(-1).content }, { t: step.split(/[:=]/)[0].trim(), d: step + "\n\nОтвет:\n" + answer }, "Готово за 1 с"], tokens: 0 };
+async function answerByTool(model, answer, step, artifact) {
+  const msg = { role: "assistant", content: answer, model, artifact, steps: [{ t: "Прочитал сообщение", d: chat.messages.at(-1).content }, { t: step.split(/[:=]/)[0].trim(), d: step + "\n\nОтвет:\n" + answer }, "Готово за 1 с"], tokens: 0 };
   await saveMessage(chat.id, msg);
   chat = await store.get(chat.id); render(); refresh();
 }
@@ -247,13 +262,13 @@ window.onDone = async (id, error) => {
 };
 async function saveMessage(id, msg) {
   await store.append(id, msg);
-  const c = await store.get(id); Object.assign(c.messages.at(-1), { model: msg.model, steps: msg.steps, tokens: msg.tokens }); await store.put(c);
+  const c = await store.get(id); Object.assign(c.messages.at(-1), { model: msg.model, steps: msg.steps, tokens: msg.tokens, artifact: msg.artifact }); await store.put(c);
 }
 async function send() {
   if (gen) { native?.stop(); return; }
   const text = $("input").value.trim();
   if (!text) return;
-  if (!chat) { chat = await store.create("Новый чат", modelId()); chat.kind = ghost ? "tmp" : tab; await store.put(chat); }
+  if (!chat) { chat = await store.create("Новый чат", modelId()); chat.kind = ghost ? "tmp" : tab; if (project) chat.project = project; await store.put(chat); }
   await store.append(chat.id, { role: "user", content: text });
   chat = await store.get(chat.id);
   $("input").value = ""; grow(); render(); refresh(); reply();
@@ -276,10 +291,10 @@ async function refresh() {
       btn("×", async () => { if (!confirm("Удалить этот чат?")) return; if (chat?.id === c.id) { stopGen(); chat = null; } await store.remove(c.id); render(); refresh(); }, "x"));
     list.append(item);
   }
-  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  
 }
 function dropGhost() { if (chat?.kind === "tmp") store.remove(chat.id); ghost = false; }
-function newChat() { stopGen(); dropGhost(); chat = null; drawer(false); render(); refresh(); }
+function newChat() { project = null; if (page) showPage(null); stopGen(); dropGhost(); chat = null; drawer(false); render(); refresh(); }
 function setTab(t) { tab = t; attached = null; newChat(); }
 
 /* ---------- sheets ---------- */
@@ -306,12 +321,6 @@ function modelSheet() {
   });
   sheet("Модель", ...rows);
 }
-function slider(key, min, max, step, label) {
-  const i = el("input"); Object.assign(i, { type: "range", min, max, step, value: cfg[key] });
-  const row = opt(label, String(cfg[key]), i);
-  i.oninput = () => { cfg[key] = +i.value; row.querySelector("small").textContent = i.value; applyCfg(); };
-  return row;
-}
 function settings() {
   drawer(false);
   const name = el("input"); Object.assign(name, { type: "text", value: cfg.name, maxLength: 30 });
@@ -324,7 +333,6 @@ function settings() {
   sheet("Настройки",
     opt("Как тебя называть", "", name), opt("Тема", "", theme), slider("size", 13, 21, 1, "Размер текста"),
     opt("Enter отправляет", "", enter),
-    slider("temp", 0, 1.3, 0.1, "Креативность"), slider("topP", 0.5, 1, 0.05, "Разнообразие слов"), slider("max", 32, 192, 16, "Длина ответа"),
     btn("Сохранить копию чатов", async () => {
       const data = JSON.stringify(await store.exportAll());
       native ? native.saveText("microclaude-chats.json", data) : toast("Только в приложении");
@@ -354,11 +362,15 @@ function runJs(code) {
     w.postMessage(code);
   });
 }
+let shellSeq = 0;
+const shellWait = new Map();
+window.onShell = (id, out) => { shellWait.get(id)?.(out); shellWait.delete(id); };
+const shellRun = cmd => new Promise(done => { shellWait.set(++shellSeq, done); native.shell(shellSeq, cmd); });
 async function command(line) {
   const [name, ...rest] = line.trim().split(/\s+/), arg = line.trim().slice(name.length).trim();
   const has = Object.hasOwn(files, rest[0] || "");
   switch (name) {
-    case "help": return "calc 2+2*3   — калькулятор\nwiki Франция — статья\nls / cat f   — файлы microCode\nwrite f текст — записать файл\nrm f         — удалить\njs 1+1       — выполнить JavaScript\nrun f        — запустить .js или .html\nmodels, date, clear";
+    case "help": return "calc 2+2*3   — калькулятор\nwiki Франция — статья\nls / cat f   — файлы microCode\nwrite f текст — записать файл\nrm f         — удалить\njs 1+1       — выполнить JavaScript\nrun f        — запустить .js или .html\nmodels, date, clear\nЛюбая другая команда уходит в shell телефона (ls, cat, echo, uname, ping…)";
     case "calc": return calc(arg)?.answer ?? "Не понял пример";
     case "wiki": return (await wiki("что такое " + arg))?.answer ?? "Статьи нет";
     case "ls": return Object.keys(files).join("\n") || "Файлов нет";
@@ -373,7 +385,7 @@ async function command(line) {
       return "Запускаются только .js и .html (Python на этом телефоне не выполняется)";
     case "models": return installed().join(", ") || "Нет моделей";
     case "date": return new Date().toLocaleString("ru");
-    default: return "Нет такой команды. Напиши help.";
+    default: return native ? shellRun(name === "sh" || name === "bash" ? arg : line) : "Команды shell работают только в приложении";
   }
 }
 function terminal() {
@@ -427,6 +439,7 @@ function editFile(n) {
 }
 
 window.onBack = () => {
+  if (page && $("sheet").hidden) { showPage(null); return true; }
   if (!$("sheet").hidden) { closeSheet(); return true; }
   if ($("drawer").classList.contains("open")) { drawer(false); return true; }
   return false;
@@ -436,11 +449,9 @@ $("shade").onclick = () => drawer(false);
 $("newBtn").onclick = $("drawerNew").onclick = newChat;
 $("modelBtn").onclick = modelSheet;
 $("settingsBtn").onclick = settings;
-$("termBtn").onclick = terminal;
 $("send").onclick = send;
 $("input").oninput = grow;
 $("input").onkeydown = e => { if (e.key === "Enter" && cfg.enter && !e.shiftKey) { e.preventDefault(); send(); } };
-document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyCfg);
 applyCfg(); render(); 
 store.all().then(all => Promise.all(all.filter(c => c.kind === "tmp").map(c => store.remove(c.id)))).then(refresh);

@@ -5,3 +5,4 @@ __pycache__/
 build/
 .gradle/
 app/src/main/assets/ui/wiki.js
+app/src/main/assets/player.apk
