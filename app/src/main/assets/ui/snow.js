@@ -41,7 +41,8 @@ function frame(t) {
     f.y += f.v * dt; f.x += -tilt * 0.004 * dt;
     const px = f.x * W + Math.sin(t / 1400 + f.p) * 8, col = Math.floor((px + s.left - top.left) / top.width * COLS);
     if (col >= 0 && col < COLS && f.y >= floor - pile[col]) {
-      pile[col] = Math.min(MAXH, pile[col] + f.r * 0.5);
+      // a flake builds up a small heap, not one thin needle
+      for (const [d, k] of [[0, 2], [-1, 1], [1, 1], [-2, 0.4], [2, 0.4]]) if (col + d >= 0 && col + d < COLS) pile[col + d] = Math.min(MAXH, pile[col + d] + f.r * k);
       Object.assign(f, flake(-5));
     } else if (f.y > H || f.x < -0.05 || f.x > 1.05) Object.assign(f, flake(-5));
     a.beginPath(); a.arc(px, f.y, f.r, 0, 7); a.fill();
@@ -63,7 +64,7 @@ function season() {
   const on = allowed();
   $("snowBtn").hidden = !(winter() && tab === "chat" && !page);
   sky.hidden = pileC.hidden = !on;
-  if (on && !running) { running = true; if (!flakes.length) flakes = Array.from({ length: 45 }, () => flake(Math.random() * 600)); requestAnimationFrame(frame); }
+  if (on && !running) { running = true; if (!flakes.length) flakes = Array.from({ length: 90 }, () => flake(Math.random() * 600)); requestAnimationFrame(frame); }
 }
 function wipe(e) {
   const r = pileC.getBoundingClientRect(), col = (e.clientX - r.left) / r.width * COLS;

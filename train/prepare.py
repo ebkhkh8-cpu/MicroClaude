@@ -66,7 +66,7 @@ def build_chats():
     print(len(base), "project dialogs after removing repeats")
     for _ in range(3):
         chats += [[(vary(q), a) for q, a in c] for c in base]
-    for _ in range(14):
+    for _ in range(4):  # more than this and the greeting becomes the answer to everything
         chats += [[(vary(q), a)] for q, a in own]
     # "I want X" + "do it", joined the same way the app joins them
     single = [c[0] for c in chats if len(c) == 1 and len(c[0][0]) < 200]

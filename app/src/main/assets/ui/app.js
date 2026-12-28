@@ -320,6 +320,12 @@ function modelSheet() {
   });
   sheet("Модель", ...rows);
 }
+function slider(key, min, max, step, label) {
+  const i = el("input"); Object.assign(i, { type: "range", min, max, step, value: cfg[key] });
+  const row = opt(label, String(cfg[key]), i);
+  i.oninput = () => { cfg[key] = +i.value; row.querySelector("small").textContent = i.value; applyCfg(); };
+  return row;
+}
 function settings() {
   drawer(false);
   const name = el("input"); Object.assign(name, { type: "text", value: cfg.name, maxLength: 30 });
