@@ -22,6 +22,10 @@ jobs:
         run: |
           mkdir -p app/src/main/assets/models
           gh release download models -p '*.mclm' -D app/src/main/assets/models || echo "no models yet"
+          # a model whose upload was interrupted is taken from the last published APK
+          if [ ! -f app/src/main/assets/models/mini.mclm ] && gh release download apk -p MicroClaude.apk -D /tmp/old; then
+            unzip -p /tmp/old/MicroClaude.apk assets/models/mini.mclm > app/src/main/assets/models/mini.mclm || rm -f app/src/main/assets/models/mini.mclm
+          fi
           ls -la app/src/main/assets/models
       - uses: actions/cache@v4
         id: wiki

@@ -63,15 +63,17 @@ jobs:
             gh release download checkpoints -p ${{ matrix.model }}.pt
           fi
       - name: Train
-        run: cd train && python train.py --model ${{ matrix.model }} --minutes 290
+        run: cd train && python train.py --model ${{ matrix.model }} --minutes 270
       - name: Publish
         run: |
           cd train
-          gh release upload checkpoints ${{ matrix.model }}.pt --clobber
-          gh release upload models ${{ matrix.model }}.mclm --clobber
+          # an upload once hung until the job was killed: limit each try and repeat
+          up() { for i in 1 2 3; do timeout 600 gh release upload "$1" "$2" --clobber && return; sleep 30; done; return 1; }
+          up models ${{ matrix.model }}.mclm
+          up checkpoints ${{ matrix.model }}.pt
   next:
     needs: train
-    if: ${{ !cancelled() && needs.train.result == 'success' }}
+    if: ${{ !cancelled() && needs.train.result != 'skipped' }}  # one failed model must not stop the others
     runs-on: ubuntu-latest
     steps:
       - run: |
